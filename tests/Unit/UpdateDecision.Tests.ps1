@@ -97,8 +97,24 @@ Describe 'Wintainium final update decision' {
         $provider=[pscustomobject]@{ IsSuccessful=$true; Releases=@([pscustomobject]@{ReleaseId='release-2';Version='2.0.0';Channel='stable';Deprecated=$false;Artifacts=@([pscustomobject]@{Uri='https://example.test/app.zip';Format='zip';Architecture='x64'})}) }
         $decisionInput=[pscustomobject]@{Manifest=$manifest;InstalledState=$state;ProviderResult=$provider}
         $result=InModuleScope Wintainium.Core -Parameters @{DecisionInput=$decisionInput} { param($DecisionInput) Get-WintainiumUpdateDecision -UpdateDecisionInput $DecisionInput -MachineArchitecture 'x64' }
-        $result.Status | Should -Be 'NoUpdateAvailable'
-        $result.ReasonCode | Should -Be 'NoSelectableArtifact'
+        $result.Status | Should -Be 'UpdateAvailableNoSelectableArtifact'
+        $result.IsUpdateAvailable | Should -BeTrue
+        $result.ReasonCode | Should -Be 'UpdateAvailableNoSelectableArtifact'
+        $result.SelectedRelease | Should -BeNullOrEmpty
+        $result.TargetResolution.Observations[0].ArtifactSelection.SelectedArtifact | Should -BeNullOrEmpty
+    }
+
+    It 'reports a newer release when artifact architecture is unresolved' {
+        $manifest=[pscustomobject]@{ Id='example.app'; Release=[pscustomobject]@{channel='stable'}; artifact=[pscustomobject]@{formats=@('exe');architectures=@('x64','neutral');allowUnknownArchitecture=$false} }
+        $state=[pscustomobject]@{ ApplicationId='example.app'; Version='1.0.0'; Architecture='x64'; Channel='stable'; InstallationState='Installed' }
+        $provider=[pscustomobject]@{ IsSuccessful=$true; Releases=@([pscustomobject]@{ReleaseId='release-2';Version='2.0.0';Channel='stable';Deprecated=$false;Artifacts=@([pscustomobject]@{Uri='https://example.test/Setup.exe';Format='exe';Architecture='unknown'})}) }
+        $decisionInput=[pscustomobject]@{Manifest=$manifest;InstalledState=$state;ProviderResult=$provider}
+        $result=InModuleScope Wintainium.Core -Parameters @{DecisionInput=$decisionInput} { param($DecisionInput) Get-WintainiumUpdateDecision -UpdateDecisionInput $DecisionInput -MachineArchitecture 'x64' }
+        $result.Status | Should -Be 'UpdateAvailableNoSelectableArtifact'
+        $result.IsUpdateAvailable | Should -BeTrue
+        $result.ReasonCode | Should -Be 'UpdateAvailableArchitectureUnresolved'
+        $result.Reason | Should -Match 'architecture could not be established safely'
+        $result.TargetResolution.Observations[0].ArtifactSelection.Observations[0].Architecture | Should -Be 'unknown'
         $result.TargetResolution.Observations[0].ArtifactSelection.SelectedArtifact | Should -BeNullOrEmpty
     }
 
