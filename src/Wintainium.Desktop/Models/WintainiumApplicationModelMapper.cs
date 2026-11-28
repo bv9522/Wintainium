@@ -207,10 +207,14 @@ internal static class WintainiumApplicationModelMapper
 
         if (decision.IsUpdateAvailable == true)
         {
+            var status = string.Equals(decision.ReasonCode, "UpdateAvailableArchitectureUnresolved", StringComparison.Ordinal)
+                || string.Equals(decision.ReasonCode, "UpdateAvailableNoSelectableArtifact", StringComparison.Ordinal)
+                ? WintainiumUpdateStatus.UpdateAvailableNoSelectableArtifact
+                : WintainiumUpdateStatus.UpdateAvailable;
             return application with
             {
                 AvailableVersion = decision.SelectedRelease?.Version,
-                UpdateStatus = WintainiumUpdateStatus.UpdateAvailable
+                UpdateStatus = status
             };
         }
 
