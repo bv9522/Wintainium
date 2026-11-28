@@ -42,6 +42,7 @@ internal sealed record WintainiumApplicationModel(
     {
         WintainiumUpdateStatus.NotInstalled => "Not installed",
         WintainiumUpdateStatus.UpdateAvailable => "Update available",
+        WintainiumUpdateStatus.UpdateAvailableNoSelectableArtifact => "Update available — compatibility unresolved",
         WintainiumUpdateStatus.UpToDate => "Up to date",
         _ => "Unknown"
     };
@@ -97,5 +98,6 @@ internal enum WintainiumUpdateStatus
     Unknown,
     NotInstalled,
     UpdateAvailable,
+    UpdateAvailableNoSelectableArtifact,
     UpToDate
 }
