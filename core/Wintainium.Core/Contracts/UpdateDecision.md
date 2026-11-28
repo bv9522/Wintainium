@@ -21,13 +21,19 @@ choose an installer, or execute an installer.
 | Status | `IsUpdateAvailable` | Meaning |
 | --- | --- | --- |
 | `UpdateAvailable` | `true` | A release and one permitted artifact were resolved. |
-| `NoUpdateAvailable` | `false` | Discovery completed, but no eligible release or selectable artifact exists. |
+| `UpdateAvailableNoSelectableArtifact` | `true` | A newer eligible release exists, but no artifact can be safely selected for this machine. The reason distinguishes unresolved architecture from other compatibility constraints. |
+| `NoUpdateAvailable` | `false` | Discovery completed and no eligible newer release exists. |
 | `ApplicationNotInstalled` | `false` | The state source established that the application is not installed. |
 | `DecisionIndeterminate` | `$null` | Installed state or version ranking is insufficient for a safe decision. |
 | `ProviderDiscoveryUnsuccessful` | `$null` | Upstream discovery did not complete successfully. |
 
 `SelectedRelease` and `SelectedArtifact` are populated only for
-`UpdateAvailable`. The result always retains the Phase 4C and 4E observations
+`UpdateAvailable`, where the release has a selectable artifact. For
+`UpdateAvailableNoSelectableArtifact`, `IsUpdateAvailable` remains `true` to
+report the newer version evidence, while selection fields remain empty and the
+reason explains why no installer was authorized. Unknown architecture is never
+assumed compatible; architecture remains unresolved until trustworthy evidence
+establishes it. The result always retains the Phase 4C and 4E observations
 needed to explain the outcome.
 
 ## Phase Boundary
