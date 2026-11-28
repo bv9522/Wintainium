@@ -82,6 +82,18 @@ function Get-WintainiumUpdateDecision {
         return [pscustomobject]$base
     }
 
+    if (@($eligibility.EligibleReleases).Count -gt 0 -and $target.ReasonCode -eq 'NoSelectableArtifact') {
+        $unresolvedArchitecture = @($target.Observations | ForEach-Object { $_.ArtifactSelection.Observations } | Where-Object { $_.Architecture -eq 'unknown' }).Count -gt 0
+        $reasonCode = if ($unresolvedArchitecture) { 'UpdateAvailableArchitectureUnresolved' } else { 'UpdateAvailableNoSelectableArtifact' }
+        $reason = if ($unresolvedArchitecture) {
+            'A newer eligible release exists, but artifact architecture could not be established safely. No installer was selected.'
+        } else {
+            'A newer eligible release exists, but none of its artifacts is permitted for this machine. No installer was selected.'
+        }
+        $base['Status']='UpdateAvailableNoSelectableArtifact'; $base['IsUpdateAvailable']=$true; $base['ReasonCode']=$reasonCode; $base['Reason']=$reason; $base['IsDeterministic']=$true
+        return [pscustomobject]$base
+    }
+
     $reasonCode = if (@($eligibility.EligibleReleases).Count -eq 0) { 'NoEligibleRelease' } else { 'NoSelectableArtifact' }
     $reason = if ($reasonCode -eq 'NoEligibleRelease') { 'No discovered release is eligible as an update.' } else { 'Eligible releases exist, but none has a selectable artifact.' }
     $base['Status']='NoUpdateAvailable'; $base['IsUpdateAvailable']=$false; $base['ReasonCode']=$reasonCode; $base['Reason']=$reason; $base['IsDeterministic']=$true
