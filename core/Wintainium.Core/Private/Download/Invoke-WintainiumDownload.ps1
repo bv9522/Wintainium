@@ -34,6 +34,9 @@ function Invoke-WintainiumDownload {
     $root = $target.DownloadRoot
     $artifactDirectory = if ($target.PSObject.Properties['ArtifactDirectory']) { [string]$target.ArtifactDirectory } else { $root }
     $operationId = if ($DownloadRequest.PSObject.Properties['OperationId']) { [string]$DownloadRequest.OperationId } else { $null }
+    $manifest = if ($DownloadRequest.PSObject.Properties['Manifest']) { $DownloadRequest.Manifest } else { $null }
+    $initialPolicy = Resolve-WintainiumArtifactAcquisitionPolicy -Manifest $manifest -SelectedArtifact $DownloadRequest.SelectedArtifact -FinalUri $target.Uri
+    if (-not $initialPolicy.Allowed) { return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='AcquisitionPolicyDenied'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage=$initialPolicy.Reason; AcquisitionEvidence=[pscustomobject][ordered]@{ OriginalUri=([Uri]$target.Uri).GetLeftPart([UriPartial]::Path); RedirectChain=@(); RedirectChainComplete=$true; FinalUri=$null; ContentType=$null; PayloadValidation='NotAttempted'; LocalSha256=$null; LocalHashMeaning='LocalIntegrityOnly'; Policy=$initialPolicy } } }
     [System.IO.Directory]::CreateDirectory($artifactDirectory) | Out-Null
     if (Test-Path -LiteralPath $target.DestinationPath) {
         return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='DestinationExists'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The destination file already exists.' }
@@ -41,20 +44,29 @@ function Invoke-WintainiumDownload {
     $temporaryPath = Join-Path $artifactDirectory ([System.IO.Path]::GetRandomFileName())
     $ownsClient = $null -eq $HttpClient
     $requestMessage = $null
-    if ($ownsClient) { [void]($HttpClient = [System.Net.Http.HttpClient]::new()) }
+    if ($ownsClient) { $handler=[System.Net.Http.HttpClientHandler]::new();$handler.AllowAutoRedirect=$false;[void]($HttpClient = [System.Net.Http.HttpClient]::new($handler)) }
     try {
-        try {
-            $requestMessage = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, $target.Uri)
-            if ($target.PSObject.Properties['ReferrerUri'] -and -not [string]::IsNullOrWhiteSpace([string]$target.ReferrerUri)) {
-                $referrer = $null
-                if ([System.Uri]::TryCreate([string]$target.ReferrerUri, [System.UriKind]::Absolute, [ref]$referrer) -and $referrer.Scheme -eq 'https') {
-                    $requestMessage.Headers.Referrer = $referrer
-                }
-            }
-            [void]($response = $HttpClient.SendAsync($requestMessage, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead, $CancellationToken).GetAwaiter().GetResult())
+        $redirectChain=[System.Collections.Generic.List[string]]::new()
+        $currentUri=[Uri]$target.Uri
+        $redirectChain.Add($currentUri.AbsoluteUri)
+        $response=$null
+        for($redirectIndex=0;$redirectIndex -le 5;$redirectIndex++){
+            $requestMessage=[System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get,$currentUri)
+            if($target.PSObject.Properties['ReferrerUri'] -and -not [string]::IsNullOrWhiteSpace([string]$target.ReferrerUri)){$referrer=$null;if([System.Uri]::TryCreate([string]$target.ReferrerUri,[System.UriKind]::Absolute,[ref]$referrer)-and $referrer.Scheme -eq 'https'){$requestMessage.Headers.Referrer=$referrer}}
+            try{$response=$HttpClient.SendAsync($requestMessage,[System.Net.Http.HttpCompletionOption]::ResponseHeadersRead,$CancellationToken).GetAwaiter().GetResult()}
+            catch [System.OperationCanceledException]{return [pscustomobject][ordered]@{OperationId=$operationId;Status='Failed';FailureKind='Cancelled';Uri=$target.Uri;FileName=$target.FileName;ArtifactDirectory=$artifactDirectory;DestinationPath=$target.DestinationPath;BytesWritten=0;Retryable=$false;ErrorMessage='The download was cancelled.'}}
+            catch{return [pscustomobject][ordered]@{OperationId=$operationId;Status='Failed';FailureKind='Network';Uri=$target.Uri;FileName=$target.FileName;ArtifactDirectory=$artifactDirectory;DestinationPath=$target.DestinationPath;BytesWritten=0;Retryable=$true;ErrorMessage=$_.Exception.Message}}
+            if([int]$response.StatusCode -notin @(301,302,303,307,308)){break}
+            if($redirectIndex -ge 5 -or $null -eq $response.Headers.Location){$response.Dispose();$requestMessage.Dispose();return [pscustomobject]@{OperationId=$operationId;Status='Failed';FailureKind='RedirectRejected';Uri=$target.Uri;FileName=$target.FileName;ArtifactDirectory=$artifactDirectory;DestinationPath=$target.DestinationPath;BytesWritten=0;Retryable=$false;ErrorMessage='Redirect limit exceeded or redirect Location missing.'}}
+            $next=$null
+            if(-not [Uri]::TryCreate($currentUri,$response.Headers.Location,[ref]$next)-or $next.Scheme -ine 'https' -or $next.UserInfo -or $next.Fragment){$response.Dispose();$requestMessage.Dispose();return [pscustomobject]@{OperationId=$operationId;Status='Failed';FailureKind='RedirectRejected';Uri=$target.Uri;FileName=$target.FileName;ArtifactDirectory=$artifactDirectory;DestinationPath=$target.DestinationPath;BytesWritten=0;Retryable=$false;ErrorMessage='Redirect targets must be HTTPS URLs without credentials or fragments.'}}
+            $redirectPolicy=Resolve-WintainiumArtifactAcquisitionPolicy -Manifest $manifest -SelectedArtifact $DownloadRequest.SelectedArtifact -FinalUri $next.AbsoluteUri
+            if(-not $redirectPolicy.Allowed){$response.Dispose();$requestMessage.Dispose();return [pscustomobject]@{OperationId=$operationId;Status='Failed';FailureKind='RedirectRejected';Uri=$target.Uri;FileName=$target.FileName;ArtifactDirectory=$artifactDirectory;DestinationPath=$target.DestinationPath;BytesWritten=0;Retryable=$false;ErrorMessage=$redirectPolicy.Reason}}
+            $response.Dispose();$requestMessage.Dispose();$requestMessage=$null;$currentUri=$next;$redirectChain.Add($currentUri.AbsoluteUri)
         }
-        catch [System.OperationCanceledException] { return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='Cancelled'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The download was cancelled.' } }
-        catch { return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='Network'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$true; ErrorMessage=$_.Exception.Message } }
+        $finalUri=$currentUri.GetLeftPart([UriPartial]::Path)
+        $finalPolicy=Resolve-WintainiumArtifactAcquisitionPolicy -Manifest $manifest -SelectedArtifact $DownloadRequest.SelectedArtifact -FinalUri $currentUri.AbsoluteUri
+        if(-not $finalPolicy.Allowed){$response.Dispose();return [pscustomobject]@{OperationId=$operationId;Status='Failed';FailureKind='AcquisitionPolicyDenied';Uri=$target.Uri;FileName=$target.FileName;ArtifactDirectory=$artifactDirectory;DestinationPath=$target.DestinationPath;BytesWritten=0;Retryable=$false;ErrorMessage=$finalPolicy.Reason}}
         try {
             if (-not $response.IsSuccessStatusCode) {
                 $retryable = [int]$response.StatusCode -ge 500 -or [int]$response.StatusCode -eq 408 -or [int]$response.StatusCode -eq 429
@@ -64,12 +76,6 @@ function Invoke-WintainiumDownload {
             if ($null -ne $response.Content -and $null -ne $response.Content.Headers.ContentType) {
                 $contentType = [string]$response.Content.Headers.ContentType.MediaType
             }
-            $finalUri = [string]$target.Uri
-            try {
-                if ($null -ne $response.RequestMessage -and $null -ne $response.RequestMessage.RequestUri) {
-                    $finalUri = ([System.Uri]$response.RequestMessage.RequestUri).GetLeftPart([System.UriPartial]::Path)
-                }
-            } catch {}
             $isPackageArtifact = [System.IO.Path]::GetExtension([string]$target.FileName).ToLowerInvariant() -in @('.exe', '.msi', '.zip')
             if ($isPackageArtifact -and $contentType -in @('text/html', 'application/xhtml+xml')) {
                 return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='UnexpectedContentType'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage="The server returned HTML (Content-Type '$contentType') instead of the requested package. Final URL: '$finalUri'. The response was not saved as an artifact." }
@@ -95,7 +101,9 @@ function Invoke-WintainiumDownload {
             if (Test-Path -LiteralPath $target.DestinationPath) { return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='DestinationExists'; Uri=$target.Uri; FileName=$target.FileName; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The destination file already exists.' } }
             return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='DestinationWrite'; Uri=$target.Uri; FileName=$target.FileName; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$true; ErrorMessage=$_.Exception.Message }
         }
-        return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Downloaded'; FailureKind=$null; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=[System.IO.FileInfo]::new($target.DestinationPath).Length; Retryable=$false; ErrorMessage=$null }
+        $localSha256=(Get-FileHash -LiteralPath $temporaryPath -Algorithm SHA256 -ErrorAction Stop).Hash.ToUpperInvariant()
+        $evidence=[pscustomobject][ordered]@{OriginalUri=([Uri]$target.Uri).GetLeftPart([UriPartial]::Path);RedirectChain=@($redirectChain|ForEach-Object{([Uri]$_).GetLeftPart([UriPartial]::Path)});RedirectChainComplete=$true;FinalUri=$finalUri;ContentType=$contentType;PayloadValidation=if($isPackageArtifact){'Passed'}else{'NotApplicable'};LocalSha256=$localSha256;LocalHashMeaning='LocalIntegrityOnly';Policy=$finalPolicy}
+        return [pscustomobject][ordered]@{OperationId=$operationId;Status='Downloaded';FailureKind=$null;Uri=$target.Uri;FileName=$target.FileName;ArtifactDirectory=$artifactDirectory;DestinationPath=$target.DestinationPath;BytesWritten=[System.IO.FileInfo]::new($target.DestinationPath).Length;Retryable=$false;ErrorMessage=$null;AcquisitionEvidence=$evidence}
     }
     finally {
         if (Test-Path -LiteralPath $temporaryPath) { [void](Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue) }
