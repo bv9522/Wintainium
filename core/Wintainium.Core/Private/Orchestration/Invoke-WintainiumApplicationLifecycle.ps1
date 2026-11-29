@@ -124,7 +124,6 @@ function Invoke-WintainiumApplicationLifecycle {
                             $verification | Add-Member -NotePropertyName ArchitectureRiskDecision -NotePropertyValue 'AcceptRisk' -Force
                             $verification | Add-Member -NotePropertyName ArchitectureRiskArtifact -NotePropertyValue ([string]$decision.SelectedArtifact.FileName) -Force
                             $verification | Add-Member -NotePropertyName ArchitectureInspection -NotePropertyValue $inspection -Force
-                            $verification.Status='VerifiedWithArchitectureRiskAcceptance'
                             $verification.IsSuccessful=$true
                             $verification.FailureKind=$null
                             $verification.ErrorMessage=$null
