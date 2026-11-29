@@ -550,7 +550,7 @@ Describe 'Wintainium shared lifecycle install execution' {
                 Installer=[pscustomobject]@{pluginId='installer';requiredContractVersion='1';settings=@{}}
                 Reconciliation=[pscustomobject]@{pluginId='reconciliation';requiredContractVersion='1';settings=@{}}
                 Release=[pscustomobject]@{channel='stable'}
-                Artifact=[pscustomobject]@{formats=@('exe');architectures=@('x64');allowUnknownArchitecture=$false}
+                Artifact=[pscustomobject]@{formats=@('exe');architectures=@('x64');allowUnknownArchitecture=$false;authenticodePolicy=[pscustomobject]@{trustedSignerThumbprints=@('E5F90D30C99E27898EC4DB985AAC96130AAB93AE')}}
             }
             $provider = [pscustomobject]@{PluginId='Wintainium.provider.github-releases';PluginType='Provider'}
             $installer = [pscustomobject]@{PluginId='installer';PluginType='Installer'}
@@ -558,7 +558,7 @@ Describe 'Wintainium shared lifecycle install execution' {
             $release = [pscustomobject]@{OperationId=$operationId;IsSuccessful=$true;Status='DiscoveryCompleted';Releases=@([pscustomobject]@{ReleaseId='r1';Version='1.0.0';Channel='stable';Deprecated=$false;Artifacts=@([pscustomobject]@{Uri='https://example.test/app.exe';Format='exe';Architecture='x64'})});Errors=@();Warnings=@();LogEvents=@()}
             $decision = [pscustomobject]@{OperationId=$operationId;Status='InstallAvailable';IsInstallAvailable=$true;SelectedRelease=$release.Releases[0];SelectedArtifact=$release.Releases[0].Artifacts[0]}
             $download = [pscustomobject]@{OperationId=$operationId;Status='Downloaded';Uri='https://example.test/app.exe';FileName='app.exe';DestinationPath='C:downloadsapp.exe';BytesWritten=10}
-            $verification = [pscustomobject]@{OperationId=$operationId;Status='Verified';Algorithm='SHA256';ExpectedHash=('a'*64);ActualHash=('a'*64);DestinationPath='C:downloadsapp.exe'}
+            $verification = [pscustomobject]@{OperationId=$operationId;IsSuccessful=$true;Status='VerifiedWithAuthenticode';Algorithm='Authenticode';FileSHA256=('a'*64);SignerThumbprint='E5F90D30C99E27898EC4DB985AAC96130AAB93AE';DestinationPath='C:downloadsapp.exe'}
             $selection = [pscustomobject]@{IsSelected=$true;InstallerPlugin=$installer;ArtifactFormat='exe'}
             $installation = [pscustomobject]@{OperationId=$operationId;Status='Completed';ExitCode=0}
             $reconciliationResult = [pscustomobject]@{OperationId=$operationId;IsSuccessful=$true;Status='Reconciled';Evidence=[pscustomobject]@{ApplicationId='example.app';InstallationState='Installed';Version='1.0.0';VersionSource='Fixture';Architecture='x64';Channel='stable';InstallationLocation='C:Program FilesExample';EvidenceSource='Fixture'};Errors=@();Warnings=@();LogEvents=@()}
@@ -587,7 +587,7 @@ Describe 'Wintainium shared lifecycle install execution' {
             $result.StageResults[-1].Execution.Result.Evidence.InstallationState | Should -Be 'Installed'
             Should -Invoke Get-WintainiumApplicationInstallDecision -Times 1 -Exactly
             Should -Invoke Invoke-WintainiumDownload -Times 1 -Exactly
-            Should -Invoke Invoke-WintainiumArtifactVerification -Times 1 -Exactly
+            Should -Invoke Invoke-WintainiumArtifactVerification -Times 1 -Exactly -ParameterFilter { $TrustedAuthenticodeSignerThumbprints -contains 'E5F90D30C99E27898EC4DB985AAC96130AAB93AE' }
             Should -Invoke Select-WintainiumInstaller -Times 1 -Exactly
             Should -Invoke Invoke-WintainiumInstallerOperation -Times 1 -Exactly
             Should -Invoke Invoke-WintainiumReconciliationOperation -Times 1 -Exactly
