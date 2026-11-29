@@ -100,6 +100,21 @@ Describe 'Static artifact architecture inspection' {
         $result.StaticInspection.SHA256 | Should -Match '^[A-F0-9]{64}$'
     }
 
+    It 'discards architecture evidence when the file no longer matches the verified SHA256' {
+        $path=Join-Path $TestDrive 'changed.zip'
+        New-TestStaticZip -Path $path -Architectures @('x64')
+        $download=[pscustomobject]@{Status='Downloaded';DestinationPath=$path}
+        $artifact=[pscustomobject]@{Format='zip';FileName='payload.zip'}
+        $verification=[pscustomobject]@{Status='Verified';Algorithm='SHA256';ActualHash=('0'*64)}
+        $result=InModuleScope Wintainium.Core -Parameters @{Download=$download;Artifact=$artifact;Verification=$verification} {
+            param($Download,$Artifact,$Verification)
+            Resolve-WintainiumInstallerPayloadArchitecture -DownloadResult $Download -SelectedArtifact $Artifact -VerificationResult $Verification -MachineArchitecture x64
+        }
+        $result.Status | Should -Be 'Unresolved'
+        $result.ReasonCode | Should -Be 'ArtifactChangedAfterVerification'
+        $result.ResolvedArchitecture | Should -BeNullOrEmpty
+    }
+
     It 'does not inspect or resolve architecture when checksum verification failed' {
         $path=Join-Path $TestDrive 'payload.zip'
         New-TestStaticZip -Path $path -Architectures @('x64')
