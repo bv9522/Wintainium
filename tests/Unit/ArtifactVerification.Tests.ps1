@@ -173,6 +173,8 @@ Describe 'Wintainium artifact verification' {
         $result.SignerThumbprint | Should -Be $trustedThumbprint
         $result.FileSHA256 | Should -Be (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToUpperInvariant()
         $result.VerificationLevel | Should -Be 'Strong'
+        $result.LogEvents[0].EventName | Should -Be 'ArtifactAuthenticodeVerificationCompleted'
+        $result.LogEvents[0].Context.SignerThumbprint | Should -Be $trustedThumbprint
     }
 
     It 'rejects a valid Authenticode signature from a signer outside the trusted thumbprint allowlist' {
