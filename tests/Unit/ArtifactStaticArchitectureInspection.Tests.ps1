@@ -85,6 +85,22 @@ Describe 'Static artifact architecture inspection' {
         $result.ResolvedArchitecture | Should -BeNullOrEmpty
     }
 
+    It 'resolves MSI package architecture from static summary evidence' {
+        $path=Join-Path $TestDrive 'package.msi'
+        [System.IO.File]::WriteAllText($path,'static MSI test fixture')
+        $result=InModuleScope Wintainium.Core -Parameters @{Path=$path} {
+            param($Path)
+            Mock Get-WintainiumMsiStaticArchitecture {
+                [pscustomobject]@{Status='Resolved';Architecture='x64';Template='x64;1033';Inspector='msi-summary';Reason='MSI template architecture fixture.'}
+            }
+            Inspect-WintainiumArtifactStaticArchitecture -Path $Path -Format msi
+        }
+        $result.Status | Should -Be 'Resolved'
+        $result.ReasonCode | Should -Be 'MsiPackageArchitectureResolved'
+        $result.PayloadArchitectures | Should -Contain 'x64'
+        $result.ResolvedArchitecture | Should -Be 'x64'
+    }
+
     It 'integrates ZIP static inspection only after supported checksum verification' {
         $path=Join-Path $TestDrive 'payload-arm64.zip'
         New-TestStaticZip -Path $path -Architectures @('arm64')
