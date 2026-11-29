@@ -58,6 +58,9 @@ The current controlled download operation reports these categories:
 - `DestinationWrite` — the completed temporary artifact could not be published to the destination; retryable.
 - `UnexpectedContentType` — the server declared an HTML response for an executable/archive package URL; the response is rejected before publication.
 - `InvalidArtifactPayload` — the response body begins like an HTML document even when its content type does not identify HTML; the response is rejected before publication.
+- `RedirectRejected` — a redirect is unsafe, exceeds the bounded redirect count, targets a host outside acquisition policy, or was followed automatically by an injected HTTP client before Core could evaluate it.
+- `AcquisitionPolicyDenied` — the manifest acquisition policy does not authorize the requested source.
+- `IntegrityCalculationFailed` — Core could not calculate the local SHA-256 before publishing the temporary artifact.
 
 ## Artifact Trust Boundary
 
@@ -82,3 +85,5 @@ The result is structured so callers can distinguish completed acquisition from r
 ## Stage 2 Acquisition Provenance
 
 Acquisition evidence records the original URL, redirect chain observed by Core, final URL, content type, payload sanity status, policy decision, and SHA-256 of received bytes. URLs omit query strings to avoid retaining tokens. The local digest is labelled `LocalIntegrityOnly`; it identifies bytes and is not publisher authenticity. The optional manifest `artifact.acquisitionPolicy.mode` is explicit: `publisherEvidenceRequired` (default) requires publisher SHA-256 evidence; `officialHttpsSourceAllowed` permits reduced-assurance acquisition only from the provider-declared HTTPS source consistent with the manifest canonical source. Redirects must remain within the source trust domain or an explicit `trustedRedirectHosts` allowlist. Acquisition does not authorize verification or installation.
+
+The validated manifest is carried across the lifecycle request boundary into acquisition; policy is not silently omitted during an ordinary install/update. Core calculates the local digest while the artifact remains in the temporary staging path, then publishes it atomically. If digest calculation fails, the artifact is not published.
