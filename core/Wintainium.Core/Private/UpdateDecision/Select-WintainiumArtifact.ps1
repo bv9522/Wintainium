@@ -20,6 +20,7 @@ function Select-WintainiumArtifact {
         $reasonCode = $observation.ReasonCode
         $reason = $observation.Reason
         $inspectionCandidate = $false
+        $inspectionAssurance = $null
 
         if ($observation.Architecture -eq 'unknown') {
             $artifactHashes = if ($artifact.PSObject.Properties['Hashes']) { $artifact.Hashes } else { $null }
