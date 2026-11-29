@@ -46,10 +46,23 @@ function Select-WintainiumArtifact {
 
             $manifestFormats = @($Manifest.artifact.formats | ForEach-Object { ([string]$_).Trim().ToLowerInvariant() })
             $manifestArchitectures = @($Manifest.artifact.architectures | ForEach-Object { ([string]$_).Trim().ToLowerInvariant() })
-            if ($hasIntegrityHash -and $observation.Format -in $manifestFormats -and $targetArchitecture.Trim().ToLowerInvariant() -in $manifestArchitectures) {
+            $sourcePolicyInspectionAllowed = $false
+            if ($Manifest.PSObject.Properties['Artifact'] -and $Manifest.Artifact.PSObject.Properties['acquisitionPolicy'] -and
+                [string]$Manifest.Artifact.acquisitionPolicy.mode -eq 'officialHttpsSourceAllowed') {
+                try {
+                    $sourcePolicy = Resolve-WintainiumArtifactAcquisitionPolicy -Manifest $Manifest -SelectedArtifact $artifact -FinalUri ([string]$artifact.Uri)
+                    $sourcePolicyInspectionAllowed = [bool]$sourcePolicy.Allowed -and [string]$sourcePolicy.Decision -eq 'SourceTrustedAcquisition'
+                } catch { $sourcePolicyInspectionAllowed = $false }
+            }
+            $inspectionAssurance = if ($hasIntegrityHash) { 'PublisherChecksumEvidence' } elseif ($sourcePolicyInspectionAllowed) { 'OfficialHttpsSourceReducedAssurance' } else { $null }
+            if (($hasIntegrityHash -or $sourcePolicyInspectionAllowed) -and $observation.Format -in $manifestFormats -and $targetArchitecture.Trim().ToLowerInvariant() -in $manifestArchitectures) {
                 $inspectionCandidate = $true
                 $reasonCode = 'ArchitectureInspectionRequired'
-                $reason = 'The unknown-architecture artifact has publisher checksum evidence and may be considered only after successful checksum verification and an explicit architecture-risk decision.'
+                $reason = if ($hasIntegrityHash) {
+                    'The unknown-architecture artifact has publisher checksum evidence and may enter static inspection only after checksum verification.'
+                } else {
+                    'The unknown-architecture artifact is explicitly permitted by the official HTTPS source policy and may enter controlled acquisition for static inspection; reduced assurance remains distinct from publisher verification.'
+                }
             }
         }
 
@@ -62,6 +75,7 @@ function Select-WintainiumArtifact {
             Artifact = $observation.Artifact
             Eligible = $observation.Eligible
             ArchitectureInspectionCandidate = $inspectionCandidate
+            ArchitectureInspectionAssurance = if ($inspectionCandidate) { $inspectionAssurance } else { $null }
             ReasonCode = $reasonCode
             Reason = $reason
             Format = $observation.Format
@@ -104,6 +118,7 @@ function Select-WintainiumArtifact {
         $selected = $selectedObservation.Artifact
         if ($selectedObservation.ArchitectureInspectionCandidate) {
             $selected | Add-Member -NotePropertyName ArchitectureInspectionRequired -NotePropertyValue $true -Force
+            $selected | Add-Member -NotePropertyName ArchitectureInspectionAssurance -NotePropertyValue $selectedObservation.ArchitectureInspectionAssurance -Force
         }
     }
 
