@@ -100,6 +100,17 @@ Describe 'Artifact acquisition policy' {
         $result.AllowedHosts | Should -Contain 'cdn.external.example'
     }
 
+    It 'allows subdomains of an explicitly trusted redirect domain' {
+        $manifest.Artifact.acquisitionPolicy.mode = 'officialHttpsSourceAllowed'
+        $manifest.Artifact.acquisitionPolicy.trustedRedirectHosts = @('dl.sourceforge.net')
+        $result = InModuleScope Wintainium.Core -Parameters @{ Manifest=$manifest; Artifact=$artifact; Final='https://gigenet.dl.sourceforge.net/project/example/package.exe' } {
+            param($Manifest,$Artifact,$Final)
+            Resolve-WintainiumArtifactAcquisitionPolicy -Manifest $Manifest -SelectedArtifact $Artifact -FinalUri $Final
+        }
+        $result.Allowed | Should -BeTrue
+        $result.AllowedHosts | Should -Contain 'dl.sourceforge.net'
+    }
+
     It 'does not accept a lookalike suffix as part of the source trust domain' {
         $result = InModuleScope Wintainium.Core -Parameters @{ HostName='vendor.example.attacker.test'; Domain='vendor.example' } {
             param($HostName,$Domain)
