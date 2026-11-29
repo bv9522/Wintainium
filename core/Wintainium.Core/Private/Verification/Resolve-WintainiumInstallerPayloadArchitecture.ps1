@@ -41,6 +41,26 @@ function Resolve-WintainiumInstallerPayloadArchitecture {
 
     $format = if ($SelectedArtifact.PSObject.Properties['Format']) { [string]$SelectedArtifact.Format } else { [System.IO.Path]::GetExtension($path).TrimStart('.') }
     $inspection = Inspect-WintainiumArtifactStaticArchitecture -Path $path -Format $format
+    $verifiedHash = if ($VerificationResult.PSObject.Properties['ActualHash']) { [string]$VerificationResult.ActualHash } else { '' }
+    $verifiedAlgorithm = if ($VerificationResult.PSObject.Properties['Algorithm']) { [string]$VerificationResult.Algorithm } else { '' }
+    $inspectionHashMatches = $true
+    if (-not [string]::IsNullOrWhiteSpace($verifiedHash)) {
+        if ($verifiedAlgorithm -ieq 'SHA256') {
+            $inspectionHashMatches = [string]$inspection.SHA256 -ieq $verifiedHash
+        }
+        elseif ($verifiedAlgorithm -ieq 'MD5') {
+            try { $inspectionHashMatches = (Get-FileHash -LiteralPath $path -Algorithm MD5 -ErrorAction Stop).Hash -ieq $verifiedHash }
+            catch { $inspectionHashMatches = $false }
+        }
+    }
+    if (-not $inspectionHashMatches) {
+        $inspection.IsSuccessful=$false
+        $inspection.Status='Unresolved'
+        $inspection.ReasonCode='ArtifactChangedAfterVerification'
+        $inspection.ResolvedArchitecture=$null
+        $inspection.PayloadArchitectures=@()
+        $inspection.Reason='The artifact hash changed between verification and static inspection; architecture evidence is discarded.'
+    }
     $outerArchitecture = [string]$inspection.OuterArchitecture
     $payloadArchitectures = @($inspection.PayloadArchitectures)
     $resolvedArchitecture = $inspection.ResolvedArchitecture
