@@ -82,6 +82,47 @@ function Invoke-WintainiumDownload {
                 $contentType = [string]$response.Content.Headers.ContentType.MediaType
             }
             $isPackageArtifact = [System.IO.Path]::GetExtension([string]$target.FileName).ToLowerInvariant() -in @('.exe', '.msi', '.msix', '.zip')
+
+            # SourceForge's /download endpoint can return an HTML landing page
+            # containing a short-lived, tokenized downloads.sourceforge.net URL.
+            # Resolve only that known handoff, bind it to the requested filename,
+            # and then continue through the normal HTTPS redirect-policy checks.
+            if ($isPackageArtifact -and $contentType -match '^(?i:text/html)' -and
+                $currentUri.Host -ieq 'sourceforge.net' -and
+                $currentUri.AbsolutePath -match '(?i)^/projects/[^/]+/files/.+/download/?$') {
+                $landingLength = if ($null -ne $response.Content.Headers.ContentLength) { [long]$response.Content.Headers.ContentLength } else { $null }
+                if ($null -ne $landingLength -and $landingLength -gt 1048576) {
+                    return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeLandingPageTooLarge'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge download landing page exceeded the 1 MiB resolution limit.' }
+                }
+                try { $landingHtml = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() }
+                catch { return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeLandingPageReadFailed'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge download landing page could not be read.' } }
+                if ([System.Text.Encoding]::UTF8.GetByteCount($landingHtml) -gt 1048576) {
+                    return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeLandingPageTooLarge'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge download landing page exceeded the 1 MiB resolution limit.' }
+                }
+                $mirrorMatch = [regex]::Match($landingHtml, '(?is)\\burl\\s*=\\s*(https?://downloads\\.sourceforge\\.net/[^"''\\s<]+)')
+                if (-not $mirrorMatch.Success) {
+                    return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeMirrorNotFound'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge landing page did not expose a supported direct mirror URL.' }
+                }
+                $mirrorText = [System.Net.WebUtility]::HtmlDecode($mirrorMatch.Groups[1].Value)
+                $mirrorUri = $null
+                if (-not [Uri]::TryCreate($mirrorText,[UriKind]::Absolute,[ref]$mirrorUri) -or
+                    $mirrorUri.Scheme -ine 'https' -or $mirrorUri.Host -ine 'downloads.sourceforge.net' -or
+                    $mirrorUri.UserInfo -or $mirrorUri.Fragment -or
+                    [Uri]::UnescapeDataString([IO.Path]::GetFileName($mirrorUri.AbsolutePath)) -ine [string]$target.FileName) {
+                    return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeMirrorRejected'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge mirror URL did not match the requested HTTPS artifact identity.' }
+                }
+                $mirrorPolicy = Resolve-WintainiumArtifactAcquisitionPolicy -Manifest $manifest -SelectedArtifact $DownloadRequest.SelectedArtifact -FinalUri $mirrorUri.AbsoluteUri
+                if (-not $mirrorPolicy.Allowed) {
+                    return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='RedirectRejected'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage=$mirrorPolicy.Reason }
+                }
+                $response.Dispose()
+                $requestMessage.Dispose()
+                $requestMessage = $null
+                $currentUri = $mirrorUri
+                $redirectChain.Add($currentUri.AbsoluteUri)
+                continue
+            }
+
             $unexpectedTextContentType = $contentType -match '^(?i:text/|application/(?:json|[^;]+\\+json|xml|[^;]+\\+xml|pdf|javascript|x-www-form-urlencoded))'
             if ($isPackageArtifact -and $unexpectedTextContentType) {
                 return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='UnexpectedContentType'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage="The server returned a non-package content type ('$contentType') instead of the requested package. Final URL: '$finalUri'. The response was not saved as an artifact." }
