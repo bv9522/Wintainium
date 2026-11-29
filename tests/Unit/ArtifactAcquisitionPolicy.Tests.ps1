@@ -150,4 +150,15 @@ Describe 'Artifact acquisition policy' {
     }
 
 
+    It 'rejects artifact URLs with fragments' {
+        $artifact.Uri = 'https://vendor.example/package.exe#download'
+        $result = InModuleScope Wintainium.Core -Parameters @{ Manifest=$manifest; Artifact=$artifact } {
+            param($Manifest,$Artifact)
+            Resolve-WintainiumArtifactAcquisitionPolicy -Manifest $Manifest -SelectedArtifact $Artifact -FinalUri $Artifact.Uri
+        }
+        $result.Allowed | Should -BeFalse
+        $result.ReasonCode | Should -Be 'ArtifactUriInvalid'
+    }
+
+
 }
