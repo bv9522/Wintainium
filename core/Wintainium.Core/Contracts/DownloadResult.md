@@ -36,7 +36,7 @@ A successful result has:
 
 The destination is published only after the transfer completes and basic response validation passes. The temporary download file is not part of the handoff contract.
 
-For `.exe`, `.msi`, and `.zip` candidates, Core rejects explicit HTML content types and checks the downloaded prefix for common HTML document signatures before publishing the file. This is a response-type sanity check, not authenticity verification; later verification remains mandatory.
+For `.exe`, `.msi`, `.msix`, and `.zip` candidates, Core rejects obvious text/document content types, empty payloads, and common HTML document signatures before publishing the file. The `PayloadValidation` evidence label describes only these basic sanity checks; it does not establish package validity or authenticity. Later verification remains mandatory.
 
 When a provider supplies `SourcePageUri`, Core may send only that HTTPS page's origin as the HTTP `Referer`. It does not send the full source-page path or query. This supports ordinary publisher download flows while limiting referrer disclosure.
 
