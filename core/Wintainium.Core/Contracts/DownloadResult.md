@@ -19,6 +19,7 @@ A download result reports what happened during acquisition of the selected artif
 - `BytesWritten` — bytes successfully written to the temporary file before completion, or the completed artifact length on success.
 - `Retryable` — whether the reported failure may be retried under future retry policy; always `$false` on success.
 - `ErrorMessage` — a human-readable failure description; `$null` on success.
+- `AcquisitionEvidence` — observed source/final URI and redirect chain, response type, payload sanity check, policy result, and local SHA-256.
 
 `OperationId` provides correlation across the Phase 5 request/result boundary without making the result responsible for orchestration or logging policy.
 
@@ -76,3 +77,8 @@ Those decisions belong to later phases. Phase 5E therefore does not add verifica
 ## Recoverability
 
 The result is structured so callers can distinguish completed acquisition from recoverable and non-recoverable failures without parsing log text. Temporary files are cleaned after failure, while a successful destination remains available for the next controlled pipeline stage.
+
+
+## Stage 2 Acquisition Provenance
+
+Acquisition evidence records the original URL, redirect chain observed by Core, final URL, content type, payload sanity status, policy decision, and SHA-256 of received bytes. URLs omit query strings to avoid retaining tokens. The local digest is labelled `LocalIntegrityOnly`; it identifies bytes and is not publisher authenticity. The optional manifest `artifact.acquisitionPolicy.mode` is explicit: `publisherEvidenceRequired` (default) requires publisher SHA-256 evidence; `officialHttpsSourceAllowed` permits reduced-assurance acquisition only from the provider-declared HTTPS source consistent with the manifest canonical source. Redirects must remain within the source trust domain or an explicit `trustedRedirectHosts` allowlist. Acquisition does not authorize verification or installation.
