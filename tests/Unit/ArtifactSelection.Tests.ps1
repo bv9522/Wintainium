@@ -157,6 +157,7 @@ Describe 'Wintainium artifact selection' {
             artifact=[pscustomobject]@{
                 formats=@('exe');architectures=@('x64','neutral');allowUnknownArchitecture=$false
                 acquisitionPolicy=[pscustomobject]@{mode='officialHttpsSourceAllowed';trustedRedirectHosts=@()}
+                authenticodePolicy=[pscustomobject]@{trustedSignerThumbprints=@('E5F90D30C99E27898EC4DB985AAC96130AAB93AE')}
             }
         }
         $result=InModuleScope Wintainium.Core -Parameters @{Release=$release;Manifest=$manifest;MachineArchitecture='x64'} {
@@ -165,8 +166,32 @@ Describe 'Wintainium artifact selection' {
         }
         $result.SelectedArtifact | Should -Not -BeNullOrEmpty
         $result.SelectedArtifact.ArchitectureInspectionRequired | Should -BeTrue
-        $result.SelectedArtifact.ArchitectureInspectionAssurance | Should -Be 'OfficialHttpsSourceReducedAssurance'
+        $result.SelectedArtifact.ArchitectureInspectionAssurance | Should -Be 'AuthenticodeSignerPinPendingVerification'
         $result.Observations[0].ReasonCode | Should -Be 'ArchitectureInspectionRequired'
+    }
+
+    It 'does not admit checksumless unknown architecture without a trusted Authenticode signer pin' {
+        $artifact=[pscustomobject]@{
+            Uri='https://download.example.test/setup.exe'
+            SourcePageUri='https://official.example.test/download'
+            Format='exe'
+            Architecture='unknown'
+            FileName='setup.exe'
+        }
+        $release=[pscustomobject]@{ReleaseId='release-2.0.0';Version='2.0.0';Channel='stable';Artifacts=@($artifact)}
+        $manifest=[pscustomobject]@{
+            Source=[pscustomobject]@{canonicalUri='https://official.example.test/'}
+            artifact=[pscustomobject]@{
+                formats=@('exe');architectures=@('x64','neutral');allowUnknownArchitecture=$false
+                acquisitionPolicy=[pscustomobject]@{mode='officialHttpsSourceAllowed';trustedRedirectHosts=@()}
+            }
+        }
+        $result=InModuleScope Wintainium.Core -Parameters @{Release=$release;Manifest=$manifest;MachineArchitecture='x64'} {
+            param($Release,$Manifest,$MachineArchitecture)
+            Select-WintainiumArtifact -Release $Release -Manifest $Manifest -MachineArchitecture $MachineArchitecture
+        }
+        $result.SelectedArtifact | Should -BeNullOrEmpty
+        $result.Observations[0].ArchitectureInspectionCandidate | Should -BeFalse
     }
 
     It 'does not admit source-only inspection when the declared source and canonical source disagree' {
