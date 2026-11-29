@@ -28,8 +28,6 @@ namespace Wintainium.Tests
 }
 '@
     }
-}
-
 if (-not ([System.Management.Automation.PSTypeName]'Wintainium.Tests.WorkflowSequenceHttpHandler').Type) {
     Add-Type -TypeDefinition @'
 using System.Collections.Generic;
@@ -60,6 +58,8 @@ namespace Wintainium.Tests
 }
 '@
 }
+}
+
 
 Describe 'Core download workflow' {
     It 'resolves a SourceForge HTML mirror handoff and validates the mirror redirect domain before download' {
