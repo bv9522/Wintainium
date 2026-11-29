@@ -94,9 +94,32 @@ function Invoke-WintainiumDownload {
                 if ($null -ne $landingLength -and $landingLength -gt 1048576) {
                     $response.Dispose(); return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeLandingPageTooLarge'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge download landing page exceeded the 1 MiB resolution limit.' }
                 }
-                try { $landingHtml = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() }
-                catch { $response.Dispose(); return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeLandingPageReadFailed'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge download landing page could not be read.' } }
-                if ([System.Text.Encoding]::UTF8.GetByteCount($landingHtml) -gt 1048576) {
+                $landingStream = $null
+                $landingMemory = $null
+                $landingReadFailed = $false
+                $landingTooLarge = $false
+                try {
+                    $landingStream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+                    $landingMemory = [System.IO.MemoryStream]::new()
+                    $landingBuffer = [byte[]]::new(8192)
+                    while ($true) {
+                        $remaining = [int](1048577 - $landingMemory.Length)
+                        if ($remaining -le 0) { $landingTooLarge = $true; break }
+                        $read = $landingStream.Read($landingBuffer,0,[Math]::Min($landingBuffer.Length,$remaining))
+                        if ($read -le 0) { break }
+                        $landingMemory.Write($landingBuffer,0,$read)
+                    }
+                    if ($landingMemory.Length -gt 1048576) { $landingTooLarge = $true }
+                    if (-not $landingTooLarge) { $landingHtml = [System.Text.Encoding]::UTF8.GetString($landingMemory.ToArray()) }
+                } catch { $landingReadFailed = $true }
+                finally {
+                    if ($null -ne $landingMemory) { $landingMemory.Dispose() }
+                    if ($null -ne $landingStream) { $landingStream.Dispose() }
+                }
+                if ($landingReadFailed) {
+                    $response.Dispose(); return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeLandingPageReadFailed'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge download landing page could not be read.' }
+                }
+                if ($landingTooLarge) {
                     $response.Dispose(); return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeLandingPageTooLarge'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge download landing page exceeded the 1 MiB resolution limit.' }
                 }
                 $mirrorMatch = [regex]::Match($landingHtml, '(?is)\burl\s*=\s*(https?://downloads\.sourceforge\.net/[^"''\s<]+)')
