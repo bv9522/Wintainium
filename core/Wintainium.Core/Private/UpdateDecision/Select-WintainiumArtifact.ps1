@@ -24,8 +24,8 @@ function Select-WintainiumArtifact {
 
         if ($observation.Architecture -eq 'unknown') {
             $artifactHashes = if ($artifact.PSObject.Properties['Hashes']) { $artifact.Hashes } else { $null }
-            # Unknown-architecture candidates require strong SHA-256 evidence.
-            # MD5 is not publisher checksum assurance.
+            # Unknown-architecture candidates require publisher SHA-256 or an explicit trusted Authenticode pin under official HTTPS acquisition.
+            # MD5 is not publisher SHA-256 assurance.
             $hasPublisherSha256 = $false
             if ($artifactHashes -is [System.Collections.IDictionary]) {
                 foreach ($hashName in @($artifactHashes.Keys)) {
@@ -99,7 +99,7 @@ function Select-WintainiumArtifact {
         $machine = $targetArchitecture.Trim().ToLowerInvariant()
 
         $ranked = foreach ($item in $eligible) {
-            # A checksum-backed unknown-architecture artifact is a risk-decision
+            # A verified-evidence unknown-architecture artifact is a risk-decision
             # candidate, not a preferred architecture. Preserve the normal order:
             # exact machine architecture, neutral, then unknown/risk candidates.
             $architectureRank = switch ($item.Architecture) {
