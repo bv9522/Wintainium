@@ -36,6 +36,20 @@ BeforeAll {
 }
 
 Describe 'Static artifact architecture inspection' {
+    It 'maps supported MSI template architecture tokens and keeps IA64 unsupported' {
+        foreach ($case in @(
+            [pscustomobject]@{Template='Intel;1033';Expected='x86'},
+            [pscustomobject]@{Template='x64;1033';Expected='x64'},
+            [pscustomobject]@{Template='Arm64;1033';Expected='arm64'},
+            [pscustomobject]@{Template='Intel64;1033';Expected='ia64'},
+            [pscustomobject]@{Template='';Expected='unknown'}
+        )) {
+            $result=InModuleScope Wintainium.Core -Parameters @{Template=$case.Template} {
+                param($Template) Resolve-WintainiumMsiTemplateArchitecture -Template $Template
+            }
+            $result | Should -Be $case.Expected
+        }
+    }
     It 'reports direct EXE outer architecture without promoting it to installed payload architecture' {
         $path=Join-Path $TestDrive 'setup.exe'
         [System.IO.File]::WriteAllBytes($path,(New-TestStaticPeBytes -Architecture x64))
