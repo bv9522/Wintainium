@@ -202,6 +202,88 @@ reproducible defect; do not make aesthetic changes or allow cross-theme bleed.
 - repository/build cleanup
 - Phase 14 lock
 
+
+## Cross-cutting Workstream — Artifact Acceptance & Verification
+
+**Roadmap-approved; implementation begins after the artifact rejection audit.**
+This workstream addresses a real-world update blocker found with Peace Equalizer
+(SourceForge), while remaining generalized across providers, artifacts, and
+manifest policy. It must not introduce application-specific exceptions or bypass
+verification. The governing boundary remains: Manifest describes. Provider
+discovers. Core decides. Download obtains. Verification establishes trust.
+Installer applies. Orchestration coordinates. UX presents.
+
+### Stage 1 — SourceForge artifact identity and evidence discovery
+
+- Normalize SourceForge download URLs (including `/download`) for artifact
+  identity, filenames, and checksum endpoint construction.
+- Inspect checksum responses using their actual content and redirect evidence;
+  do not reject solely because a checksum endpoint redirects or lacks a
+  `.sha256` final-path suffix.
+- Preserve strict HTTPS, digest-format, artifact-association, ambiguity, and
+  redirect-policy checks.
+- Diagnostics distinguish missing checksum, redirected landing page, invalid
+  digest, ambiguous association, and successfully resolved evidence.
+- Acceptance: SourceForge path normalization no longer causes false checksum
+  discovery failures; unassociated or untrusted checksum claims remain rejected.
+
+### Stage 2 — Explicit trusted-source acquisition policy
+
+- Define a generalized provenance and acquisition policy that can authorize
+  staging from a declared official HTTPS source when publisher checksum evidence
+  is unavailable, without misrepresenting the assurance level.
+- Record original artifact URL, redirect chain/final URL, source-policy result,
+  content-type and payload checks, and locally calculated SHA-256.
+- A locally calculated hash identifies received bytes; it is not proof that the
+  publisher authored those bytes.
+- Redirects must remain HTTPS and satisfy a general source/host policy; they
+  cannot silently redefine artifact identity. Unexpected content and unsafe
+  destinations remain rejected.
+- Acceptance: source-trusted acquisition is a distinct, explicitly reduced
+  assurance result—not publisher-checksum verification—and is testable through
+  policy contracts without product-specific exceptions.
+
+### Stage 3 — Post-acquisition static architecture inspection
+
+- Allow policy-approved artifacts to enter a controlled staging/inspection path
+  when architecture is unresolved, rather than creating a selection deadlock.
+- Calculate SHA-256 and inspect Authenticode evidence when available; statically
+  inspect PE headers and supported installer payload formats.
+- Keep outer installer architecture distinct from installed payload architecture.
+- Never execute installers or extracted binaries for discovery. Unsupported,
+  malformed, or ambiguous payloads remain unresolved.
+- Acceptance: direct executables and supported package formats can resolve
+  architecture from evidence; negative tests prove unknown architecture is not
+  silently promoted to neutral.
+
+### Stage 4 — Evidence-aware selection and verification integration
+
+- Integrate provenance, integrity, signature, and architecture evidence into
+  Core-owned selection and acceptance decisions.
+- Preserve evidence-level distinctions (publisher checksum, valid publisher
+  signature, trusted-source acquisition, locally recorded integrity, and
+  untrusted/rejected) in structured contracts, diagnostics, and UX.
+- Require explicit policy for reduced-assurance artifacts; never report a
+  locally calculated checksum as publisher verification.
+- Acceptance: the lifecycle can proceed only when the evidence and policy
+  decision authorize it; rejection reasons remain explainable and auditable.
+
+### Stage 5 — Real-world acceptance and regression lock
+
+Use Peace Equalizer as a real-world acceptance case, not as a special-case
+implementation. Validate discovery, filename/path identity, source provenance,
+checksum evidence (including unavailable evidence), acquisition, local SHA-256,
+signature inspection, static architecture resolution or explicit risk decision,
+artifact selection, installation, and authoritative installed-state
+reconciliation. Cover redirect/content failures and unsafe/ambiguous evidence
+with regression tests. Complete focused and full test suites, Release build, and
+runtime validation before locking this workstream.
+
+**Safety boundary:** no application-specific trust exceptions, no blind
+redirect acceptance, no claims that local hashes establish authenticity, no
+installer execution for inspection, and no weakening of verification without an
+explicit evidence-based Core policy decision.
+
 ## Phase 15 — Persistent Application Lifecycle
 
 ### 15A — Persistent application configuration

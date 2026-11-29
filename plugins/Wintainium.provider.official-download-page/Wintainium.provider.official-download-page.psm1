@@ -218,6 +218,12 @@ function Get-OfficialDownloadPageAdjacentSha256Evidence {
 
     try {
         $sidecarBuilder = [UriBuilder]::new($ArtifactUri)
+        # SourceForge's canonical artifact route appends /download after the
+        # actual file path. Normalize that route before deriving the sidecar.
+        if ($ArtifactUri.Host -ieq 'sourceforge.net' -or
+            $ArtifactUri.Host.EndsWith('.sourceforge.net', [StringComparison]::OrdinalIgnoreCase)) {
+            $sidecarBuilder.Path = $sidecarBuilder.Path -replace '/download/?$',''
+        }
         $sidecarBuilder.Path = $sidecarBuilder.Path + '.sha256'
         $sidecarBuilder.Query = ''
         $sidecarBuilder.Fragment = ''
@@ -279,14 +285,30 @@ function Get-OfficialDownloadPageAdjacentSha256Evidence {
     }
     catch {}
 
-    # Publisher download hosts may redirect to their designated HTTPS mirrors.
-    # Permit those redirects, but never accept a downgrade, credentials, or a
-    # redirect that no longer identifies a SHA-256 sidecar resource.
+    $contentType = ''
+    try {
+        if ($response.Headers -and $response.Headers['Content-Type']) {
+            $contentType = [string]$response.Headers['Content-Type']
+        }
+    }
+    catch {}
+    $result.ContentType = $contentType
+
+    # HTTPS redirects may land on a publisher's checksum page rather than a
+    # literal .sha256 file. Accept that form only when the later content parser
+    # can bind one explicit digest to this exact artifact filename. Non-HTML
+    # responses must retain a checksum-resource filename to avoid treating a
+    # redirected package/download response as checksum material.
+    $isChecksumFile = $false
+    if ($null -ne $finalUri) {
+        $isChecksumFile = [IO.Path]::GetFileName($finalUri.AbsolutePath) -match '(?i)\.sha256$'
+    }
+    $isChecksumLandingPage = $contentType -match '(?i)text/html|application/xhtml'
     if ($null -eq $finalUri -or
         -not $finalUri.IsAbsoluteUri -or
         $finalUri.Scheme -ine 'https' -or
         -not [string]::IsNullOrWhiteSpace($finalUri.UserInfo) -or
-        [IO.Path]::GetFileName($finalUri.AbsolutePath) -notmatch '(?i)\.sha256$') {
+        (-not $isChecksumFile -and -not $isChecksumLandingPage)) {
         $result.Status = 'RejectedRedirect'
         return $result
     }
@@ -297,14 +319,6 @@ function Get-OfficialDownloadPageAdjacentSha256Evidence {
         return $result
     }
 
-    $contentType = ''
-    try {
-        if ($response.Headers -and $response.Headers['Content-Type']) {
-            $contentType = [string]$response.Headers['Content-Type']
-        }
-    }
-    catch {}
-    $result.ContentType = $contentType
     $result.FinalUrl = Get-OfficialDownloadPageSafeUri -Uri $finalUri
 
     if ($contentType -match '(?i)text/html|application/xhtml') {

@@ -698,4 +698,63 @@ Describe 'Official download page verification evidence discovery' {
         Should -Invoke -CommandName Get-OfficialDownloadPageBoundedChecksumResponse -ModuleName Wintainium.provider.official-download-page -Times 2
     }
 
+    It 'normalizes SourceForge /download routes before deriving adjacent checksum URLs' {
+        InModuleScope Wintainium.provider.official-download-page {
+            $digest = 'ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789'
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{
+                    Content = $digest + '  PeaceSetup.exe'
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'text/plain' }
+                    BaseResponse = [pscustomobject]@{ ResponseUri = [Uri]'https://sourceforge.net/projects/example/files/PeaceSetup.exe.sha256' }
+                }
+            }
+
+            $result = Get-OfficialDownloadPageAdjacentSha256Evidence -ArtifactUri ([Uri]'https://sourceforge.net/projects/example/files/PeaceSetup.exe/download') -ArtifactFileName 'PeaceSetup.exe'
+
+            $result.Status | Should -Be 'Resolved'
+            $result.Evidence.Value | Should -Be $digest
+            $result.SidecarUrl | Should -Be 'https://sourceforge.net/projects/example/files/PeaceSetup.exe.sha256'
+            Should -Invoke -CommandName Invoke-WebRequest -Times 1 -ParameterFilter { $Uri -eq 'https://sourceforge.net/projects/example/files/PeaceSetup.exe.sha256' }
+        }
+    }
+
+    It 'accepts a secure HTML checksum landing redirect only when the exact artifact and one SHA256 claim are present' {
+        InModuleScope Wintainium.provider.official-download-page {
+            $digest = 'ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789'
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{
+                    Content = '<html><body>PeaceSetup.exe SHA-256: ' + $digest + '</body></html>'
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'text/html; charset=UTF-8' }
+                    BaseResponse = [pscustomobject]@{ ResponseUri = [Uri]'https://downloads.sourceforge.net/project/example/checksum-info' }
+                }
+            }
+
+            $result = Get-OfficialDownloadPageAdjacentSha256Evidence -ArtifactUri ([Uri]'https://sourceforge.net/projects/example/files/PeaceSetup.exe/download') -ArtifactFileName 'PeaceSetup.exe'
+
+            $result.Status | Should -Be 'Resolved'
+            $result.Evidence.Value | Should -Be $digest
+            $result.FinalUrl | Should -Be 'https://downloads.sourceforge.net/project/example/checksum-info'
+        }
+    }
+
+    It 'rejects a secure redirect to a non-checksum binary resource' {
+        InModuleScope Wintainium.provider.official-download-page {
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{
+                    Content = 'not a checksum'
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/octet-stream' }
+                    BaseResponse = [pscustomobject]@{ ResponseUri = [Uri]'https://downloads.sourceforge.net/project/example/PeaceSetup.exe' }
+                }
+            }
+
+            $result = Get-OfficialDownloadPageAdjacentSha256Evidence -ArtifactUri ([Uri]'https://sourceforge.net/projects/example/files/PeaceSetup.exe/download') -ArtifactFileName 'PeaceSetup.exe'
+
+            $result.Status | Should -Be 'RejectedRedirect'
+            $result.Evidence | Should -BeNullOrEmpty
+        }
+    }
+
 }
