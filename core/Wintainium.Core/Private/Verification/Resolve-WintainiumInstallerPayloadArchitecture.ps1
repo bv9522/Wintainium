@@ -24,7 +24,7 @@ function Resolve-WintainiumInstallerPayloadArchitecture {
     $path = if ($null -ne $DownloadResult -and $DownloadResult.PSObject.Properties['DestinationPath']) { [string]$DownloadResult.DestinationPath } else { '' }
     $verificationSuccessful = if ($VerificationResult.PSObject.Properties['IsSuccessful']) { [bool]$VerificationResult.IsSuccessful } else { $true }
     $validVerification = $null -ne $DownloadResult -and [string]$DownloadResult.Status -eq 'Downloaded' -and $verificationSuccessful -and
-        ([string]$VerificationResult.Status -in @('Verified','VerifiedWithReducedAssurance')) -and ([string]$VerificationResult.Algorithm -in @('SHA256','MD5'))
+        ([string]$VerificationResult.Status -in @('Verified','VerifiedWithReducedAssurance','VerifiedWithAuthenticode')) -and ([string]$VerificationResult.Algorithm -in @('SHA256','MD5','Authenticode'))
     if (-not $validVerification) {
         return [pscustomobject][ordered]@{
             IsSuccessful=$false; Status='Unresolved'; ReasonCode='VerifiedArtifactRequired'
@@ -42,11 +42,15 @@ function Resolve-WintainiumInstallerPayloadArchitecture {
 
     $format = if ($SelectedArtifact.PSObject.Properties['Format']) { [string]$SelectedArtifact.Format } else { [System.IO.Path]::GetExtension($path).TrimStart('.') }
     $inspection = Inspect-WintainiumArtifactStaticArchitecture -Path $path -Format $format
-    $verifiedHash = if ($VerificationResult.PSObject.Properties['ActualHash']) { [string]$VerificationResult.ActualHash } else { '' }
     $verifiedAlgorithm = if ($VerificationResult.PSObject.Properties['Algorithm']) { [string]$VerificationResult.Algorithm } else { '' }
+    $verifiedHash = if ($verifiedAlgorithm -ieq 'Authenticode' -and $VerificationResult.PSObject.Properties['FileSHA256']) {
+        [string]$VerificationResult.FileSHA256
+    } elseif ($VerificationResult.PSObject.Properties['ActualHash']) {
+        [string]$VerificationResult.ActualHash
+    } else { '' }
     $inspectionHashMatches = $true
     if (-not [string]::IsNullOrWhiteSpace($verifiedHash)) {
-        if ($verifiedAlgorithm -ieq 'SHA256') {
+        if ($verifiedAlgorithm -ieq 'SHA256' -or $verifiedAlgorithm -ieq 'Authenticode') {
             $inspectionHashMatches = [string]$inspection.SHA256 -ieq $verifiedHash
         }
         elseif ($verifiedAlgorithm -ieq 'MD5') {
