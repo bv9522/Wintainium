@@ -1,6 +1,8 @@
 function Get-WintainiumArtifactAuthenticodeSignature {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Path)
+    try { Import-Module Microsoft.PowerShell.Security -ErrorAction Stop }
+    catch { throw 'Authenticode signature verification is unavailable on this system.' }
     if (-not (Get-Command Get-AuthenticodeSignature -CommandType Cmdlet -ErrorAction SilentlyContinue)) {
         throw 'Authenticode signature verification is unavailable on this system.'
     }
