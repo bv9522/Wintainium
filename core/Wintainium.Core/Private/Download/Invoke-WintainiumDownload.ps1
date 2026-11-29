@@ -92,16 +92,16 @@ function Invoke-WintainiumDownload {
                 $currentUri.AbsolutePath -match '(?i)^/projects/[^/]+/files/.+/download/?$') {
                 $landingLength = if ($null -ne $response.Content.Headers.ContentLength) { [long]$response.Content.Headers.ContentLength } else { $null }
                 if ($null -ne $landingLength -and $landingLength -gt 1048576) {
-                    return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeLandingPageTooLarge'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge download landing page exceeded the 1 MiB resolution limit.' }
+                    $response.Dispose(); return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeLandingPageTooLarge'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge download landing page exceeded the 1 MiB resolution limit.' }
                 }
                 try { $landingHtml = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() }
-                catch { return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeLandingPageReadFailed'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge download landing page could not be read.' } }
+                catch { $response.Dispose(); return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeLandingPageReadFailed'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge download landing page could not be read.' } }
                 if ([System.Text.Encoding]::UTF8.GetByteCount($landingHtml) -gt 1048576) {
-                    return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeLandingPageTooLarge'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge download landing page exceeded the 1 MiB resolution limit.' }
+                    $response.Dispose(); return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeLandingPageTooLarge'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge download landing page exceeded the 1 MiB resolution limit.' }
                 }
                 $mirrorMatch = [regex]::Match($landingHtml, '(?is)\burl\s*=\s*(https?://downloads\.sourceforge\.net/[^"''\s<]+)')
                 if (-not $mirrorMatch.Success) {
-                    return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeMirrorNotFound'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge landing page did not expose a supported direct mirror URL.' }
+                    $response.Dispose(); return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeMirrorNotFound'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge landing page did not expose a supported direct mirror URL.' }
                 }
                 $mirrorText = [System.Net.WebUtility]::HtmlDecode($mirrorMatch.Groups[1].Value)
                 $mirrorUri = $null
@@ -109,11 +109,11 @@ function Invoke-WintainiumDownload {
                     $mirrorUri.Scheme -ine 'https' -or $mirrorUri.Host -ine 'downloads.sourceforge.net' -or
                     $mirrorUri.UserInfo -or $mirrorUri.Fragment -or
                     [Uri]::UnescapeDataString([IO.Path]::GetFileName($mirrorUri.AbsolutePath)) -ine [string]$target.FileName) {
-                    return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeMirrorRejected'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge mirror URL did not match the requested HTTPS artifact identity.' }
+                    $response.Dispose(); return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeMirrorRejected'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge mirror URL did not match the requested HTTPS artifact identity.' }
                 }
                 $mirrorPolicy = Resolve-WintainiumArtifactAcquisitionPolicy -Manifest $manifest -SelectedArtifact $DownloadRequest.SelectedArtifact -FinalUri $mirrorUri.AbsoluteUri
                 if (-not $mirrorPolicy.Allowed) {
-                    return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='RedirectRejected'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage=$mirrorPolicy.Reason }
+                    $response.Dispose(); return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='RedirectRejected'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage=$mirrorPolicy.Reason }
                 }
                 $response.Dispose()
                 $requestMessage.Dispose()
