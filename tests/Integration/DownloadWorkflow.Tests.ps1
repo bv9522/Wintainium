@@ -112,7 +112,7 @@ Describe 'Core download workflow' {
 
             $result.Status | Should -Be 'Downloaded'
             $result.BytesWritten | Should -Be 4
-            [IO.File]::ReadAllBytes($result.DestinationPath) | Should -Be $payload
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($result.DestinationPath)) | Should -Be ([Convert]::ToBase64String($payload))
             $handler.RequestedUris.Count | Should -Be 3
             ([Uri]$handler.RequestedUris[1]).Host | Should -Be 'downloads.sourceforge.net'
             ([Uri]$handler.RequestedUris[2]).Host | Should -Be 'gigenet.dl.sourceforge.net'
