@@ -97,37 +97,58 @@ function Invoke-WintainiumApplicationLifecycle {
                     $verificationSuccessful=if($null -ne $verification -and $verification.PSObject.Properties['IsSuccessful']){[bool]$verification.IsSuccessful}else{[string]$verification.Status -eq 'Verified'}
 
                     if($verificationSuccessful -and $decision.SelectedArtifact.PSObject.Properties['ArchitectureInspectionRequired'] -and [bool]$decision.SelectedArtifact.ArchitectureInspectionRequired){
-                        if($ArchitectureRiskDecision -eq 'AcceptRisk'){
+                        $inspection=Resolve-WintainiumInstallerPayloadArchitecture -DownloadResult $StageInput.Download -SelectedArtifact $decision.SelectedArtifact -VerificationResult $verification -MachineArchitecture $StageInput.MachineArchitecture
+                        $resolvedArchitecture=[string]$inspection.ResolvedArchitecture
+                        $targetArchitecture=[string]$StageInput.MachineArchitecture
+                        $architectureCompatible=$inspection.IsSuccessful -and ($resolvedArchitecture -ieq $targetArchitecture -or $resolvedArchitecture -ieq 'neutral')
+
+                        if($architectureCompatible){
+                            $decision.SelectedArtifact.Architecture=$resolvedArchitecture
                             $decision.SelectedArtifact.PSObject.Properties.Remove('ArchitectureInspectionRequired')
-                            $verification | Add-Member -NotePropertyName ArchitectureRiskAccepted -NotePropertyValue $true -Force
-                            $verification | Add-Member -NotePropertyName ArchitectureRiskDecision -NotePropertyValue 'AcceptRisk' -Force
-                            $verification | Add-Member -NotePropertyName ArchitectureRiskArtifact -NotePropertyValue ([string]$decision.SelectedArtifact.FileName) -Force
-                            $verification | Add-Member -NotePropertyName ArchitectureInspection -NotePropertyValue ([pscustomobject][ordered]@{
-                                IsSuccessful=$false; Status='Unresolved'; ReasonCode='ArchitectureRiskAccepted'
-                                Reason='The user explicitly accepted unresolved payload architecture after successful checksum verification.'
-                                PayloadArchitectures=@(); ResolvedArchitecture=$null; Inspector='native-pe-header'
-                            }) -Force
+                            $verification | Add-Member -NotePropertyName ArchitectureInspection -NotePropertyValue $inspection -Force
+                            $verification | Add-Member -NotePropertyName ArchitectureResolved -NotePropertyValue $resolvedArchitecture -Force
                             return & $normalize $verification $true
                         }
 
-                        $inspection=Resolve-WintainiumInstallerPayloadArchitecture -DownloadResult $StageInput.Download -SelectedArtifact $decision.SelectedArtifact -VerificationResult $verification -MachineArchitecture $StageInput.MachineArchitecture
-                        $fallbackRelease = @(Get-WintainiumArchitectureRiskFallbackReleases -Releases @($decision.SelectedRelease) | Select-Object -First 1)
-                        $fallbackSelection = $null
-                        if ($fallbackRelease.Count -gt 0) {
-                            $fallbackSelection = Select-WintainiumArtifact -Release $fallbackRelease[0] -Manifest $StageInput.Manifest -MachineArchitecture $StageInput.MachineArchitecture
+                        if($inspection.IsSuccessful -and -not $architectureCompatible){
+                            $verification.Status='Failed'
+                            $verification.IsSuccessful=$false
+                            $verification.FailureKind='ArchitectureIncompatibleAfterInspection'
+                            $verification.ErrorMessage=("Static inspection established payload architecture '{0}', which is incompatible with target architecture '{1}'." -f $resolvedArchitecture,$targetArchitecture)
+                            $verification | Add-Member -NotePropertyName ArchitectureInspection -NotePropertyValue $inspection -Force
+                            $verification | Add-Member -NotePropertyName ArchitectureRiskDecisionRequired -NotePropertyValue $false -Force
+                            $verificationSuccessful=$false
                         }
-                        $fallbackArtifact = if ($null -ne $fallbackSelection) { $fallbackSelection.SelectedArtifact } else { $null }
-                        $fallbackAvailable = $null -ne $fallbackArtifact -and ([string]$fallbackArtifact.Architecture -in @([string]$StageInput.MachineArchitecture, 'neutral')) -and (Test-WintainiumArtifactHasSupportedChecksum -Artifact $fallbackArtifact)
-                        $verification.Status='Failed'
-                        $verification.IsSuccessful=$false
-                        $verification.FailureKind=if($fallbackAvailable){'ArchitectureRiskDecisionRequiredWithFallback'}else{'ArchitectureRiskDecisionRequired'}
-                        $fallbackMessage = if ($fallbackAvailable) { " Compatible fallback: '$([string]$fallbackArtifact.FileName)'." } else { ' No known-compatible fallback with supported checksum evidence is available.' }
-                        $verification.ErrorMessage=("Architecture for artifact '{0}' remains unresolved after {1} verification. {2}{3}" -f [string]$decision.SelectedArtifact.FileName,[string]$verification.Algorithm,[string]$inspection.Reason,$fallbackMessage)
-                        $verification | Add-Member -NotePropertyName ArchitectureInspection -NotePropertyValue $inspection -Force
-                        $verification | Add-Member -NotePropertyName ArchitectureRiskDecisionRequired -NotePropertyValue $true -Force
-                        $verification | Add-Member -NotePropertyName ArchitectureFallbackAvailable -NotePropertyValue ([bool]$fallbackAvailable) -Force
-                        if($fallbackAvailable){$verification | Add-Member -NotePropertyName ArchitectureFallbackFileName -NotePropertyValue ([string]$fallbackArtifact.FileName) -Force}
-                        $verificationSuccessful=$false
+                        elseif($ArchitectureRiskDecision -eq 'AcceptRisk'){
+                            $verification | Add-Member -NotePropertyName ArchitectureRiskAccepted -NotePropertyValue $true -Force
+                            $verification | Add-Member -NotePropertyName ArchitectureRiskDecision -NotePropertyValue 'AcceptRisk' -Force
+                            $verification | Add-Member -NotePropertyName ArchitectureRiskArtifact -NotePropertyValue ([string]$decision.SelectedArtifact.FileName) -Force
+                            $verification | Add-Member -NotePropertyName ArchitectureInspection -NotePropertyValue $inspection -Force
+                            $verification.Status='VerifiedWithArchitectureRiskAcceptance'
+                            $verification.IsSuccessful=$true
+                            $verification.FailureKind=$null
+                            $verification.ErrorMessage=$null
+                            return & $normalize $verification $true
+                        }
+                        else{
+                            $fallbackRelease = @(Get-WintainiumArchitectureRiskFallbackReleases -Releases @($decision.SelectedRelease) | Select-Object -First 1)
+                            $fallbackSelection = $null
+                            if ($fallbackRelease.Count -gt 0) {
+                                $fallbackSelection = Select-WintainiumArtifact -Release $fallbackRelease[0] -Manifest $StageInput.Manifest -MachineArchitecture $StageInput.MachineArchitecture
+                            }
+                            $fallbackArtifact = if ($null -ne $fallbackSelection) { $fallbackSelection.SelectedArtifact } else { $null }
+                            $fallbackAvailable = $null -ne $fallbackArtifact -and ([string]$fallbackArtifact.Architecture -in @([string]$StageInput.MachineArchitecture, 'neutral')) -and (Test-WintainiumArtifactHasSupportedChecksum -Artifact $fallbackArtifact)
+                            $verification.Status='Failed'
+                            $verification.IsSuccessful=$false
+                            $verification.FailureKind=if($fallbackAvailable){'ArchitectureRiskDecisionRequiredWithFallback'}else{'ArchitectureRiskDecisionRequired'}
+                            $fallbackMessage = if ($fallbackAvailable) { " Compatible fallback: '$([string]$fallbackArtifact.FileName)'." } else { ' No known-compatible fallback with supported checksum evidence is available.' }
+                            $verification.ErrorMessage=("Architecture for artifact '{0}' remains unresolved after {1} verification. {2}{3}" -f [string]$decision.SelectedArtifact.FileName,[string]$verification.Algorithm,[string]$inspection.Reason,$fallbackMessage)
+                            $verification | Add-Member -NotePropertyName ArchitectureInspection -NotePropertyValue $inspection -Force
+                            $verification | Add-Member -NotePropertyName ArchitectureRiskDecisionRequired -NotePropertyValue $true -Force
+                            $verification | Add-Member -NotePropertyName ArchitectureFallbackAvailable -NotePropertyValue ([bool]$fallbackAvailable) -Force
+                            if($fallbackAvailable){$verification | Add-Member -NotePropertyName ArchitectureFallbackFileName -NotePropertyValue ([string]$fallbackArtifact.FileName) -Force}
+                            $verificationSuccessful=$false
+                        }
                     }
 
                     & $normalize $verification $verificationSuccessful
