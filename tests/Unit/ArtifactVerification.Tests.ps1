@@ -149,6 +149,81 @@ Describe 'Wintainium artifact verification' {
         $result.FailureKind | Should -Be 'HashMismatch'
     }
 
+    It 'verifies a valid Authenticode signature only when the signer thumbprint is explicitly trusted' {
+        $artifact.Hashes = @()
+        $trustedThumbprint = 'E5F90D30C99E27898EC4DB985AAC96130AAB93AE'
+        $result = InModuleScope Wintainium.Core -Parameters @{ DownloadResult=$download; SelectedArtifact=$artifact; TrustedThumbprint=$trustedThumbprint } {
+            param($DownloadResult,$SelectedArtifact,$TrustedThumbprint)
+            Mock Get-WintainiumArtifactAuthenticodeSignature {
+                [pscustomobject]@{
+                    Status='Valid'
+                    StatusMessage='Signature verified.'
+                    SignerCertificate=[pscustomobject]@{
+                        Subject='CN=Petrus Eduard Verbeek, O=Petrus Eduard Verbeek, L=Alblasserdam, S=Zuid-Holland, C=NL'
+                        Issuer='CN=Certum Code Signing 2021 CA, O=Asseco Data Systems S.A., C=PL'
+                        Thumbprint=$TrustedThumbprint
+                    }
+                }
+            }
+            Invoke-WintainiumArtifactVerification -DownloadResult $DownloadResult -SelectedArtifact $SelectedArtifact -TrustedAuthenticodeSignerThumbprints @($TrustedThumbprint)
+        }
+        $result.Status | Should -Be 'VerifiedWithAuthenticode'
+        $result.IsSuccessful | Should -BeTrue
+        $result.Algorithm | Should -Be 'Authenticode'
+        $result.SignerThumbprint | Should -Be $trustedThumbprint
+        $result.FileSHA256 | Should -Be (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToUpperInvariant()
+        $result.VerificationLevel | Should -Be 'Strong'
+    }
+
+    It 'rejects a valid Authenticode signature from a signer outside the trusted thumbprint allowlist' {
+        $artifact.Hashes = @()
+        $result = InModuleScope Wintainium.Core -Parameters @{ DownloadResult=$download; SelectedArtifact=$artifact } {
+            param($DownloadResult,$SelectedArtifact)
+            Mock Get-WintainiumArtifactAuthenticodeSignature {
+                [pscustomobject]@{
+                    Status='Valid'
+                    StatusMessage='Signature verified.'
+                    SignerCertificate=[pscustomobject]@{
+                        Subject='CN=Untrusted Publisher'
+                        Issuer='CN=Trusted Root'
+                        Thumbprint='1111111111111111111111111111111111111111'
+                    }
+                }
+            }
+            Invoke-WintainiumArtifactVerification -DownloadResult $DownloadResult -SelectedArtifact $SelectedArtifact -TrustedAuthenticodeSignerThumbprints @('E5F90D30C99E27898EC4DB985AAC96130AAB93AE')
+        }
+        $result.Status | Should -Be 'Failed'
+        $result.FailureKind | Should -Be 'AuthenticodeSignerNotTrusted'
+    }
+
+    It 'rejects an invalid Authenticode signature even when the signer thumbprint is trusted' {
+        $artifact.Hashes = @()
+        $trustedThumbprint = 'E5F90D30C99E27898EC4DB985AAC96130AAB93AE'
+        $result = InModuleScope Wintainium.Core -Parameters @{ DownloadResult=$download; SelectedArtifact=$artifact; TrustedThumbprint=$trustedThumbprint } {
+            param($DownloadResult,$SelectedArtifact,$TrustedThumbprint)
+            Mock Get-WintainiumArtifactAuthenticodeSignature {
+                [pscustomobject]@{
+                    Status='HashMismatch'
+                    StatusMessage='The file hash does not match the signature.'
+                    SignerCertificate=[pscustomobject]@{ Thumbprint=$TrustedThumbprint; Subject='CN=Petrus Eduard Verbeek'; Issuer='CN=Certum Code Signing 2021 CA' }
+                }
+            }
+            Invoke-WintainiumArtifactVerification -DownloadResult $DownloadResult -SelectedArtifact $SelectedArtifact -TrustedAuthenticodeSignerThumbprints @($TrustedThumbprint)
+        }
+        $result.Status | Should -Be 'Failed'
+        $result.FailureKind | Should -Be 'AuthenticodeSignatureInvalid'
+    }
+
+    It 'rejects malformed Authenticode signer thumbprint policy' {
+        $artifact.Hashes = @()
+        $result = InModuleScope Wintainium.Core -Parameters @{ DownloadResult=$download; SelectedArtifact=$artifact } {
+            param($DownloadResult,$SelectedArtifact)
+            Invoke-WintainiumArtifactVerification -DownloadResult $DownloadResult -SelectedArtifact $SelectedArtifact -TrustedAuthenticodeSignerThumbprints @('not-a-thumbprint')
+        }
+        $result.Status | Should -Be 'Failed'
+        $result.FailureKind | Should -Be 'AuthenticodeTrustPolicyInvalid'
+    }
+
     It 'does not execute the artifact while verifying it' {
         $artifact.Uri = 'powershell.exe -Command Write-Host BAD'
         $result = InModuleScope Wintainium.Core -Parameters @{ DownloadResult=$download; SelectedArtifact=$artifact } { param($DownloadResult,$SelectedArtifact) Invoke-WintainiumArtifactVerification -DownloadResult $DownloadResult -SelectedArtifact $SelectedArtifact }
