@@ -102,6 +102,32 @@ Supported formats are `zip`, `msi`, `msix`, and `exe`. Supported architectures a
 
 `allowUnknownArchitecture` may be set to `true` when the manifest explicitly permits an artifact whose architecture cannot be identified. This is a policy declaration; it does not bypass other artifact eligibility or verification rules.
 
+### Authenticode publisher pinning
+
+When an upstream does not publish a SHA-256 checksum, a manifest may explicitly authorize Authenticode verification by pinning one or more trusted signer certificate thumbprints:
+
+```json
+"artifact": {
+  "formats": ["exe"],
+  "architectures": ["x64"],
+  "allowUnknownArchitecture": true,
+  "acquisitionPolicy": {
+    "mode": "officialHttpsSourceAllowed"
+  },
+  "authenticodePolicy": {
+    "trustedSignerThumbprints": [
+      "0123456789ABCDEF0123456789ABCDEF01234567"
+    ]
+  }
+}
+```
+
+The thumbprints are SHA-1 certificate fingerprints (40 hexadecimal characters), not file checksums. Core requires Windows Authenticode status `Valid` and an exact match against this allowlist. A valid signature from an unlisted publisher is rejected. The verifier also calculates the downloaded file's SHA-256 and carries that value into static inspection so inspection remains bound to the exact verified bytes.
+
+This policy is an explicit alternative to publisher SHA-256 evidence, not a silent fallback. It does not change the SHA-256-first path. When the signer pin is absent, Authenticode does not authorize the artifact. When a pinned signature is invalid or the signer does not match, verification fails closed.
+
+A leaf-certificate thumbprint pin is intentionally strict and will need an explicit manifest update when the publisher rotates its signing certificate. Do not add a thumbprint merely because it appears in a download; establish the publisher identity independently before trusting it. For artifacts without publisher SHA-256, the acquisition policy must also explicitly allow the official HTTPS source.
+
 ## Complete illustrative shape
 
 The following is an illustrative manifest shape, not a claim that the example plugin IDs or settings exist in the repository:
