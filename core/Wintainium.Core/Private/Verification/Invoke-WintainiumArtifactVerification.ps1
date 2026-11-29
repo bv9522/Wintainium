@@ -38,7 +38,7 @@ function Invoke-WintainiumArtifactVerification {
     $claims = [System.Collections.Generic.List[object]]::new()
     if ($hashes -is [System.Collections.IDictionary]) {
         foreach ($key in $hashes.Keys) { $claims.Add([pscustomobject]@{ Algorithm=[string]$key; Value=[string]$hashes[$key] }) }
-    } else {
+    } elseif ($null -ne $hashes) {
         foreach ($claim in @($hashes)) {
             if ($null -ne $claim -and $claim.PSObject.Properties['Algorithm'] -and $claim.PSObject.Properties['Value']) {
                 $claims.Add([pscustomobject]@{ Algorithm=[string]$claim.Algorithm; Value=[string]$claim.Value })
