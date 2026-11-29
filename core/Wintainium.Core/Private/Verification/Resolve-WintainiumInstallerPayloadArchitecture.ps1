@@ -22,7 +22,8 @@ function Resolve-WintainiumInstallerPayloadArchitecture {
     )
 
     $path = if ($null -ne $DownloadResult -and $DownloadResult.PSObject.Properties['DestinationPath']) { [string]$DownloadResult.DestinationPath } else { '' }
-    $validVerification = $null -ne $DownloadResult -and [string]$DownloadResult.Status -eq 'Downloaded' -and
+    $verificationSuccessful = if ($VerificationResult.PSObject.Properties['IsSuccessful']) { [bool]$VerificationResult.IsSuccessful } else { $true }
+    $validVerification = $null -ne $DownloadResult -and [string]$DownloadResult.Status -eq 'Downloaded' -and $verificationSuccessful -and
         ([string]$VerificationResult.Status -in @('Verified','VerifiedWithReducedAssurance')) -and ([string]$VerificationResult.Algorithm -in @('SHA256','MD5'))
     if (-not $validVerification) {
         return [pscustomobject][ordered]@{
