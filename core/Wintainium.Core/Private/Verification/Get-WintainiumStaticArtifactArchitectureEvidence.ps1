@@ -24,11 +24,11 @@ function Get-WintainiumPortableExecutableArchitectureFromStream {
 function Get-WintainiumStaticAuthenticodeEvidence {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Path)
-    if(-not (Get-Command Get-AuthenticodeSignature -ErrorAction SilentlyContinue)){
+    if(-not (Get-Command Get-WintainiumArtifactAuthenticodeSignature -ErrorAction SilentlyContinue)){
         return [pscustomobject][ordered]@{Available=$false;Status='Unavailable';SignerSubject=$null;SignerThumbprint=$null;SignatureType=$null;Message='Authenticode inspection is unavailable.'}
     }
     try {
-        $sig=Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop;$cert=$sig.SignerCertificate
+        $sig=Get-WintainiumArtifactAuthenticodeSignature -Path $Path;$cert=$sig.SignerCertificate
         [pscustomobject][ordered]@{Available=$true;Status=[string]$sig.Status;SignerSubject=if($cert){[string]$cert.Subject}else{$null};SignerThumbprint=if($cert){[string]$cert.Thumbprint}else{$null};SignatureType=if($sig.PSObject.Properties['SignatureType']){[string]$sig.SignatureType}else{$null};Message=[string]$sig.StatusMessage}
     } catch {[pscustomobject][ordered]@{Available=$true;Status='InspectionError';SignerSubject=$null;SignerThumbprint=$null;SignatureType=$null;Message='Authenticode inspection failed.'}}
 }
