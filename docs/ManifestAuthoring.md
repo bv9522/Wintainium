@@ -112,7 +112,8 @@ When an upstream does not publish a SHA-256 checksum, a manifest may explicitly 
   "architectures": ["x64"],
   "allowUnknownArchitecture": true,
   "acquisitionPolicy": {
-    "mode": "officialHttpsSourceAllowed"
+    "mode": "officialHttpsSourceAllowed",
+    "trustedRedirectHosts": ["dl.sourceforge.net"]
   },
   "authenticodePolicy": {
     "trustedSignerThumbprints": [
@@ -126,7 +127,7 @@ The thumbprints are SHA-1 certificate fingerprints (40 hexadecimal characters), 
 
 This policy is an explicit alternative to publisher SHA-256 evidence, not a silent fallback. It does not change the SHA-256-first path. When the signer pin is absent, Authenticode does not authorize the artifact. When a pinned signature is invalid or the signer does not match, verification fails closed.
 
-A leaf-certificate thumbprint pin is intentionally strict and will need an explicit manifest update when the publisher rotates its signing certificate. Do not add a thumbprint merely because it appears in a download; establish the publisher identity independently before trusting it. For artifacts without publisher SHA-256, the acquisition policy must also explicitly allow the official HTTPS source.
+A leaf-certificate thumbprint pin is intentionally strict and will need an explicit manifest update when the publisher rotates its signing certificate. Do not add a thumbprint merely because it appears in a download; establish the publisher identity independently before trusting it. For artifacts without publisher SHA-256, the acquisition policy must also explicitly allow the official HTTPS source. SourceForge's mirror infrastructure can redirect to hosts below `dl.sourceforge.net`; declaring that domain in `trustedRedirectHosts` permits those mirror subdomains without trusting unrelated hosts. Core resolves the SourceForge HTML landing page only when it exposes a HTTPS `downloads.sourceforge.net` URL whose path filename exactly matches the selected artifact.
 
 ## Complete illustrative shape
 
