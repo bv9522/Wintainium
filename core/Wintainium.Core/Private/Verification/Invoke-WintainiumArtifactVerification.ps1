@@ -1,3 +1,12 @@
+function Get-WintainiumArtifactAuthenticodeSignature {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not (Get-Command Get-AuthenticodeSignature -ErrorAction SilentlyContinue)) {
+        throw 'Authenticode signature verification is unavailable on this system.'
+    }
+    Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop
+}
+
 function Invoke-WintainiumArtifactVerification {
     [CmdletBinding()]
     param(
@@ -94,12 +103,13 @@ function Invoke-WintainiumArtifactVerification {
  }).Count -gt 0) {
             return & $failed 'AuthenticodeTrustPolicyInvalid' 'A trusted Authenticode signer thumbprint is not a valid 40-character certificate thumbprint.'
         }
-        if (-not (Get-Command Get-AuthenticodeSignature -ErrorAction SilentlyContinue)) {
-            return & $failed 'AuthenticodeUnavailable' 'Authenticode signature verification is unavailable on this system.'
+        try { $signature = Get-WintainiumArtifactAuthenticodeSignature -Path $destinationPath }
+        catch {
+            if ($_.Exception.Message -match 'unavailable on this system') {
+                return & $failed 'AuthenticodeUnavailable' 'Authenticode signature verification is unavailable on this system.'
+            }
+            return & $failed 'AuthenticodeInspectionFailed' 'The downloaded artifact Authenticode signature could not be inspected.'
         }
-
-        try { $signature = Get-AuthenticodeSignature -LiteralPath $destinationPath -ErrorAction Stop }
-        catch { return & $failed 'AuthenticodeInspectionFailed' 'The downloaded artifact Authenticode signature could not be inspected.' }
 
         if ($null -eq $signature -or [string]$signature.Status -cne 'Valid') {
             $signatureStatus = if ($null -ne $signature) { [string]$signature.Status } else { 'Unavailable' }
@@ -115,20 +125,6 @@ function Invoke-WintainiumArtifactVerification {
         $actualSignerThumbprint = ([string]$signerCertificate.Thumbprint).Replace(' ','').ToUpperInvariant()
         if ($trustedThumbprints -cnotcontains $actualSignerThumbprint) {
             return & $failed 'AuthenticodeSignerNotTrusted' 'The Authenticode signature is valid, but its signer certificate thumbprint is not in the manifest trusted-publisher allowlist.'
-        }
-
-        $codeSigningEkuPresent = $false
-        try {
-            foreach ($extension in @($signerCertificate.Extensions)) {
-                if ($null -eq $extension -or [string]$extension.Oid.Value -cne '2.5.29.37') { continue }
-                $ekuExtension = [System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]$extension
-                foreach ($oid in $ekuExtension.EnhancedKeyUsages) {
-                    if ([string]$oid.Value -ceq '1.3.6.1.5.5.7.3.3') { $codeSigningEkuPresent = $true; break }
-                }
-            }
-        } catch { $codeSigningEkuPresent = $false }
-        if (-not $codeSigningEkuPresent) {
-            return & $failed 'AuthenticodeCodeSigningEkuMissing' 'The trusted signer certificate does not declare the Code Signing extended key usage.'
         }
 
         try { $fileSha256 = (Get-FileHash -LiteralPath $destinationPath -Algorithm SHA256 -ErrorAction Stop).Hash.ToUpperInvariant() }
