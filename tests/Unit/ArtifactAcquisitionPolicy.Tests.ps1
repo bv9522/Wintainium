@@ -161,4 +161,16 @@ Describe 'Artifact acquisition policy' {
     }
 
 
+    It 'recognizes dictionary SHA256 metadata as publisher evidence pending verification' {
+        $artifact.Hashes = @{ sha256 = ('B' * 64) }
+        $result = InModuleScope Wintainium.Core -Parameters @{ Manifest=$manifest; Artifact=$artifact } {
+            param($Manifest,$Artifact)
+            Resolve-WintainiumArtifactAcquisitionPolicy -Manifest $Manifest -SelectedArtifact $Artifact -FinalUri $Artifact.Uri
+        }
+        $result.Allowed | Should -BeTrue
+        $result.Decision | Should -Be 'PublisherEvidenceAcquisition'
+        $result.AssuranceLevel | Should -Be 'PublisherEvidencePendingVerification'
+        $result.PublisherSha256Present | Should -BeTrue
+    }
+
 }
