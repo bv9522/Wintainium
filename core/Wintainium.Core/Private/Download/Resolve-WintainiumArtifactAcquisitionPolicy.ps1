@@ -17,11 +17,11 @@ function Resolve-WintainiumArtifactAcquisitionPolicy {
         }
     }
     $artifactUri=$null;$finalUriObject=$null
-    if(-not [Uri]::TryCreate([string]$SelectedArtifact.Uri,[UriKind]::Absolute,[ref]$artifactUri) -or $artifactUri.Scheme -ine 'https' -or $artifactUri.UserInfo){
-        return [pscustomobject][ordered]@{Allowed=$false;Mode='InvalidSource';Decision='Rejected';AssuranceLevel='None';ReasonCode='ArtifactUriInvalid';Reason='Artifact source must be absolute HTTPS without credentials.';PublisherSha256Present=$hasPublisherSha256;SourceHost=$null;ArtifactHost=$null;FinalHost=$null;AllowedHosts=@()}
+    if(-not [Uri]::TryCreate([string]$SelectedArtifact.Uri,[UriKind]::Absolute,[ref]$artifactUri) -or $artifactUri.Scheme -ine 'https' -or $artifactUri.UserInfo -or $artifactUri.Fragment){
+        return [pscustomobject][ordered]@{Allowed=$false;Mode='InvalidSource';Decision='Rejected';AssuranceLevel='None';ReasonCode='ArtifactUriInvalid';Reason='Artifact source must be absolute HTTPS without credentials or fragments.';PublisherSha256Present=$hasPublisherSha256;SourceHost=$null;ArtifactHost=$null;FinalHost=$null;AllowedHosts=@()}
     }
-    if(-not [Uri]::TryCreate($FinalUri,[UriKind]::Absolute,[ref]$finalUriObject) -or $finalUriObject.Scheme -ine 'https' -or $finalUriObject.UserInfo){
-        return [pscustomobject][ordered]@{Allowed=$false;Mode='InvalidDestination';Decision='Rejected';AssuranceLevel='None';ReasonCode='FinalUriInvalid';Reason='Final destination must remain HTTPS without credentials.';PublisherSha256Present=$hasPublisherSha256;SourceHost=$null;ArtifactHost=$artifactUri.Host;FinalHost=$null;AllowedHosts=@()}
+    if(-not [Uri]::TryCreate($FinalUri,[UriKind]::Absolute,[ref]$finalUriObject) -or $finalUriObject.Scheme -ine 'https' -or $finalUriObject.UserInfo -or $finalUriObject.Fragment){
+        return [pscustomobject][ordered]@{Allowed=$false;Mode='InvalidDestination';Decision='Rejected';AssuranceLevel='None';ReasonCode='FinalUriInvalid';Reason='Final destination must remain HTTPS without credentials or fragments.';PublisherSha256Present=$hasPublisherSha256;SourceHost=$null;ArtifactHost=$artifactUri.Host;FinalHost=$null;AllowedHosts=@()}
     }
     if($null -eq $Manifest){
         return [pscustomobject][ordered]@{Allowed=$true;Mode='PolicyNotSupplied';Decision='AcquisitionOnly';AssuranceLevel='Unclassified';ReasonCode='ManifestPolicyNotSupplied';Reason='No manifest policy was supplied; acquisition does not assert source trust.';PublisherSha256Present=$hasPublisherSha256;SourceHost=$null;ArtifactHost=$artifactUri.Host;FinalHost=$finalUriObject.Host;AllowedHosts=@()}
