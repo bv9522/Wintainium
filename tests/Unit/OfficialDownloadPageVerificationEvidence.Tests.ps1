@@ -724,7 +724,7 @@ Describe 'Official download page verification evidence discovery' {
             $digest = 'ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789'
             Mock Invoke-WebRequest {
                 [pscustomobject]@{
-                    Content = '<html><body>PeaceSetup.exe SHA-256: ' + $digest + '</body></html>'
+                    Content = '<html><body>PeaceSetup.exe SHA-256 checksum: ' + $digest + '</body></html>'
                     StatusCode = 200
                     Headers = @{ 'Content-Type' = 'text/html; charset=UTF-8' }
                     BaseResponse = [pscustomobject]@{ ResponseUri = [Uri]'https://downloads.sourceforge.net/project/example/checksum-info' }
