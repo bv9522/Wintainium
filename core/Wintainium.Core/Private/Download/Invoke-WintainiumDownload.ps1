@@ -99,7 +99,7 @@ function Invoke-WintainiumDownload {
                 if ([System.Text.Encoding]::UTF8.GetByteCount($landingHtml) -gt 1048576) {
                     return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeLandingPageTooLarge'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge download landing page exceeded the 1 MiB resolution limit.' }
                 }
-                $mirrorMatch = [regex]::Match($landingHtml, '(?is)\\burl\\s*=\\s*(https?://downloads\\.sourceforge\\.net/[^"''\\s<]+)')
+                $mirrorMatch = [regex]::Match($landingHtml, '(?is)\burl\s*=\s*(https?://downloads\.sourceforge\.net/[^"''\s<]+)')
                 if (-not $mirrorMatch.Success) {
                     return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='SourceForgeMirrorNotFound'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The SourceForge landing page did not expose a supported direct mirror URL.' }
                 }
@@ -123,7 +123,7 @@ function Invoke-WintainiumDownload {
                 continue
             }
 
-            $unexpectedTextContentType = $contentType -match '^(?i:text/|application/(?:json|[^;]+\\+json|xml|[^;]+\\+xml|pdf|javascript|x-www-form-urlencoded))'
+            $unexpectedTextContentType = $contentType -match '^(?i:text/|application/(?:json|[^;]+\+json|xml|[^;]+\+xml|pdf|javascript|x-www-form-urlencoded))'
             if ($isPackageArtifact -and $unexpectedTextContentType) {
                 return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='UnexpectedContentType'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage="The server returned a non-package content type ('$contentType') instead of the requested package. Final URL: '$finalUri'. The response was not saved as an artifact." }
             }
