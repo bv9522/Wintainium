@@ -130,6 +130,20 @@
               "items": { "type": "string", "pattern": "^[A-Za-z0-9.-]+$" }
             }
           }
+        },
+        "authenticodePolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["trustedSignerThumbprints"],
+          "properties": {
+            "trustedSignerThumbprints": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 10,
+              "uniqueItems": true,
+              "items": { "type": "string", "pattern": "^[A-Fa-f0-9]{40}$" }
+            }
+          }
         }
       }
     }
