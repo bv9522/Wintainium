@@ -193,4 +193,29 @@ Describe 'Wintainium artifact selection' {
         $result.Observations[0].ArchitectureInspectionCandidate | Should -BeFalse
     }
 
+    It 'does not treat MD5 as publisher SHA256 evidence for unknown-architecture inspection' {
+        $artifact=[pscustomobject]@{Uri='https://example.test/setup.exe';Format='exe';Architecture='unknown';Hashes=@([pscustomobject]@{Algorithm='MD5';Value=('A'*32)})}
+        $release=[pscustomobject]@{ReleaseId='release-2.0.0';Version='2.0.0';Channel='stable';Artifacts=@($artifact)}
+        $manifest=[pscustomobject]@{artifact=[pscustomobject]@{formats=@('exe');architectures=@('x64','neutral');allowUnknownArchitecture=$false}}
+        $result=InModuleScope Wintainium.Core -Parameters @{Release=$release;Manifest=$manifest;MachineArchitecture='x64'} {
+            param($Release,$Manifest,$MachineArchitecture)
+            Select-WintainiumArtifact -Release $Release -Manifest $Manifest -MachineArchitecture $MachineArchitecture
+        }
+        $result.SelectedArtifact | Should -BeNullOrEmpty
+        $result.Observations[0].ArchitectureInspectionCandidate | Should -BeFalse
+    }
+
+    It 'recognizes dictionary SHA256 metadata for unknown-architecture static inspection' {
+        $artifact=[pscustomobject]@{Uri='https://example.test/setup.exe';Format='exe';Architecture='unknown';Hashes=@{SHA256=('A'*64)}}
+        $release=[pscustomobject]@{ReleaseId='release-2.0.0';Version='2.0.0';Channel='stable';Artifacts=@($artifact)}
+        $manifest=[pscustomobject]@{artifact=[pscustomobject]@{formats=@('exe');architectures=@('x64','neutral');allowUnknownArchitecture=$false}}
+        $result=InModuleScope Wintainium.Core -Parameters @{Release=$release;Manifest=$manifest;MachineArchitecture='x64'} {
+            param($Release,$Manifest,$MachineArchitecture)
+            Select-WintainiumArtifact -Release $Release -Manifest $Manifest -MachineArchitecture $MachineArchitecture
+        }
+        $result.SelectedArtifact | Should -Not -BeNullOrEmpty
+        $result.SelectedArtifact.ArchitectureInspectionRequired | Should -BeTrue
+        $result.SelectedArtifact.ArchitectureInspectionAssurance | Should -Be 'PublisherChecksumEvidence'
+    }
+
 }
