@@ -145,6 +145,48 @@ Describe 'Static artifact architecture inspection' {
         $result.ResolvedArchitecture | Should -BeNullOrEmpty
     }
 
+    It 'accepts pinned Authenticode verification and binds inspection to its file SHA256' {
+        $path=Join-Path $TestDrive 'authenticode-bound.zip'
+        New-TestStaticZip -Path $path -Architectures @('x64')
+        $fileHash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+        $download=[pscustomobject]@{Status='Downloaded';DestinationPath=$path}
+        $artifact=[pscustomobject]@{Format='zip';FileName='payload.zip'}
+        $verification=[pscustomobject]@{
+            Status='VerifiedWithAuthenticode'
+            IsSuccessful=$true
+            Algorithm='Authenticode'
+            FileSHA256=$fileHash
+            SignerThumbprint='E5F90D30C99E27898EC4DB985AAC96130AAB93AE'
+        }
+        $result=InModuleScope Wintainium.Core -Parameters @{Download=$download;Artifact=$artifact;Verification=$verification} {
+            param($Download,$Artifact,$Verification)
+            Resolve-WintainiumInstallerPayloadArchitecture -DownloadResult $Download -SelectedArtifact $Artifact -VerificationResult $Verification -MachineArchitecture x64
+        }
+        $result.Status | Should -Be 'Resolved'
+        $result.ResolvedArchitecture | Should -Be 'x64'
+        $result.StaticInspection.SHA256 | Should -Be $fileHash.ToUpperInvariant()
+    }
+
+    It 'discards Authenticode inspection evidence when the file SHA256 changes after verification' {
+        $path=Join-Path $TestDrive 'authenticode-changed.zip'
+        New-TestStaticZip -Path $path -Architectures @('x64')
+        $download=[pscustomobject]@{Status='Downloaded';DestinationPath=$path}
+        $artifact=[pscustomobject]@{Format='zip';FileName='payload.zip'}
+        $verification=[pscustomobject]@{
+            Status='VerifiedWithAuthenticode'
+            IsSuccessful=$true
+            Algorithm='Authenticode'
+            FileSHA256=('0'*64)
+        }
+        $result=InModuleScope Wintainium.Core -Parameters @{Download=$download;Artifact=$artifact;Verification=$verification} {
+            param($Download,$Artifact,$Verification)
+            Resolve-WintainiumInstallerPayloadArchitecture -DownloadResult $Download -SelectedArtifact $Artifact -VerificationResult $Verification -MachineArchitecture x64
+        }
+        $result.Status | Should -Be 'Unresolved'
+        $result.ReasonCode | Should -Be 'ArtifactChangedAfterVerification'
+        $result.ResolvedArchitecture | Should -BeNullOrEmpty
+    }
+
     It 'does not inspect or resolve architecture when checksum verification failed' {
         $path=Join-Path $TestDrive 'payload.zip'
         New-TestStaticZip -Path $path -Architectures @('x64')
