@@ -31,7 +31,10 @@ namespace Wintainium.Tests
 }
 
 Describe 'Core download workflow' {
-    It 'carries the selected Phase 4 artifact into a completed Phase 5 handoff' {
+    It 'carries a selected artifact through download, byte verification, and hash-bound static inspection' {
+        $payloadPath = Join-Path $TestDrive 'expected-artifact.bin'
+        [IO.File]::WriteAllText($payloadPath, 'fixture artifact')
+        $expectedHash = (Get-FileHash -LiteralPath $payloadPath -Algorithm SHA256).Hash
         $decision = [pscustomobject]@{
             Status = 'UpdateAvailable'
             IsUpdateAvailable = $true
@@ -41,6 +44,7 @@ Describe 'Core download workflow' {
                 FileName = 'example-1.2.3-x64.zip'
                 Format = 'zip'
                 Architecture = 'x64'
+                Hashes = @([pscustomobject]@{ Algorithm = 'SHA256'; Value = $expectedHash })
             }
         }
 
@@ -51,7 +55,7 @@ Describe 'Core download workflow' {
 
         $root = Join-Path $TestDrive 'downloads'
         $response = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::OK)
-        $response.Content = [System.Net.Http.ByteArrayContent]::new([System.Text.Encoding]::UTF8.GetBytes('fixture artifact'))
+        $response.Content = [System.Net.Http.ByteArrayContent]::new([System.IO.File]::ReadAllBytes($payloadPath))
         $handler = [Wintainium.Tests.WorkflowHttpHandler]::new($response)
         $client = [System.Net.Http.HttpClient]::new($handler)
         try {
@@ -74,6 +78,22 @@ Describe 'Core download workflow' {
             $result.FileName | Should -Be $request.SelectedArtifact.FileName
             Test-Path -LiteralPath $result.DestinationPath | Should -BeTrue
             [System.IO.File]::ReadAllText($result.DestinationPath) | Should -Be 'fixture artifact'
+
+            $verification = InModuleScope Wintainium.Core -Parameters @{ DownloadResult = $result; SelectedArtifact = $request.SelectedArtifact } {
+                param($DownloadResult, $SelectedArtifact)
+                Invoke-WintainiumArtifactVerification -DownloadResult $DownloadResult -SelectedArtifact $SelectedArtifact
+            }
+            $verification.Status | Should -Be 'Verified'
+            $verification.VerificationLevel | Should -Be 'Strong'
+            $verification.ActualHash | Should -Be $expectedHash.ToUpperInvariant()
+
+            $inspection = InModuleScope Wintainium.Core -Parameters @{ Path = $result.DestinationPath } {
+                param($Path)
+                Inspect-WintainiumArtifactStaticArchitecture -Path $Path -Format 'zip'
+            }
+            $inspection.SHA256 | Should -Be $verification.ActualHash
+            $inspection.Status | Should -Be 'Unresolved'
+            $inspection.ResolvedArchitecture | Should -BeNullOrEmpty()
         }
         finally {
             $client.Dispose()
