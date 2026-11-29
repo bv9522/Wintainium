@@ -2,7 +2,8 @@ function New-WintainiumDownloadRequest {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [psobject]$UpdateDecision,
-        [string]$OperationId
+        [string]$OperationId,
+        [AllowNull()][psobject]$Manifest
     )
 
     if ($null -eq $UpdateDecision) { throw [System.ArgumentNullException]::new('UpdateDecision') }
@@ -35,5 +36,6 @@ function New-WintainiumDownloadRequest {
         Decision = $UpdateDecision
         SelectedRelease = $UpdateDecision.SelectedRelease
         SelectedArtifact = $UpdateDecision.SelectedArtifact
+        Manifest = $Manifest
     }
 }
