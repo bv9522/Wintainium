@@ -93,7 +93,7 @@ Describe 'Core download workflow' {
             }
             $inspection.SHA256 | Should -Be $verification.ActualHash
             $inspection.Status | Should -Be 'Unresolved'
-            $inspection.ResolvedArchitecture | Should -BeNullOrEmpty()
+            $inspection.ResolvedArchitecture | Should -BeNullOrEmpty
         }
         finally {
             $client.Dispose()
