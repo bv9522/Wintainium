@@ -152,11 +152,12 @@ function Inspect-WintainiumArtifactStaticArchitecture {
                         $memory=[System.IO.MemoryStream]::new()
                         $buffer=[byte[]]::new(4096)
                         while ($memory.Length -lt 1048576 -and $inspectionBudget -gt 0) {
-                            $read=$entryStream.Read($buffer,0,[Math]::Min($buffer.Length,$inspectionBudget))
+                            $read=$entryStream.Read($buffer,0,[int][Math]::Min($buffer.Length,$inspectionBudget))
                             if ($read -le 0) { break }
                             $memory.Write($buffer,0,$read)
                             $inspectionBudget-=$read
                         }
+                        if ($inspectionBudget -le 0) { $scanComplete=$false }
                         $memory.Position=0
                         $architecture=Get-WintainiumPortableExecutableArchitectureFromStream -Stream $memory
                         if ($architecture -ne 'unknown') { $machines.Add($architecture) }
