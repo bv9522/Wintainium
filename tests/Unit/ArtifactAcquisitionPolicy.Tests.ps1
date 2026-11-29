@@ -127,4 +127,27 @@ Describe 'Artifact acquisition policy' {
         $result.Decision | Should -Be 'AcquisitionOnly'
         $result.AssuranceLevel | Should -Be 'Unclassified'
     }
+    It 'requires the manifest canonical source to be HTTPS for reduced assurance' {
+        $manifest.Artifact.acquisitionPolicy.mode = 'officialHttpsSourceAllowed'
+        $manifest.Source.canonicalUri = 'http://vendor.example/'
+        $result = InModuleScope Wintainium.Core -Parameters @{ Manifest=$manifest; Artifact=$artifact } {
+            param($Manifest,$Artifact)
+            Resolve-WintainiumArtifactAcquisitionPolicy -Manifest $Manifest -SelectedArtifact $Artifact -FinalUri $Artifact.Uri
+        }
+        $result.Allowed | Should -BeFalse
+        $result.ReasonCode | Should -Be 'CanonicalHttpsSourceMissing'
+    }
+
+    It 'rejects source pages containing credentials or fragments' {
+        $manifest.Artifact.acquisitionPolicy.mode = 'officialHttpsSourceAllowed'
+        $artifact.SourcePageUri = 'https://user:pass@vendor.example/download#fragment'
+        $result = InModuleScope Wintainium.Core -Parameters @{ Manifest=$manifest; Artifact=$artifact } {
+            param($Manifest,$Artifact)
+            Resolve-WintainiumArtifactAcquisitionPolicy -Manifest $Manifest -SelectedArtifact $Artifact -FinalUri $Artifact.Uri
+        }
+        $result.Allowed | Should -BeFalse
+        $result.ReasonCode | Should -Be 'OfficialHttpsSourceMissing'
+    }
+
+
 }
