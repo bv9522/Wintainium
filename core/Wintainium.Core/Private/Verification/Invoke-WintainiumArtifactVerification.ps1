@@ -104,6 +104,24 @@ function Invoke-WintainiumArtifactVerification {
             DownloadedFileLength=$downloadedFileLength
             DestinationPath=$destinationPath
             ErrorMessage=$null
+            LogEvents=@(
+                [pscustomobject][ordered]@{
+                    Timestamp=[DateTimeOffset]::UtcNow
+                    Severity='Information'
+                    OperationId=$resolvedOperationId
+                    Component='ArtifactVerification'
+                    EventName='ArtifactAuthenticodeVerificationCompleted'
+                    Message='The artifact Authenticode signature is valid and matches the manifest trusted signer allowlist.'
+                    Context=@{
+                        Algorithm='Authenticode'
+                        SignerSubject=[string]$signerCertificate.Subject
+                        SignerIssuer=[string]$signerCertificate.Issuer
+                        SignerThumbprint=$actualSignerThumbprint
+                        FileSHA256=$fileSha256
+                        VerificationLevel='Strong'
+                    }
+                }
+            )
         }
     }
 
