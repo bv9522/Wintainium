@@ -50,123 +50,7 @@ function Select-WintainiumArtifact {
                 $trustedSignerThumbprints = @($Manifest.Artifact.authenticodePolicy.trustedSignerThumbprints | ForEach-Object { ([string]$_).Replace(' ','').ToUpperInvariant() })
             }
             $hasTrustedAuthenticodePolicy = $trustedSignerThumbprints.Count -gt 0 -and
-                @($trustedSignerThumbprints | Where-Object { $_ -notmatch '^[0-9A-F]{40}
-            if (($hasPublisherSha256 -or $sourcePolicyInspectionAllowed) -and $observation.Format -in $manifestFormats -and $targetArchitecture.Trim().ToLowerInvariant() -in $manifestArchitectures) {
-                $inspectionCandidate = $true
-                $reasonCode = 'ArchitectureInspectionRequired'
-                $reason = if ($hasPublisherSha256) {
-                    'The unknown-architecture artifact has publisher checksum evidence and may enter static inspection only after checksum verification.'
-                } else {
-                    'The unknown-architecture artifact has an explicit trusted Authenticode signer pin and official HTTPS source policy; signature verification is required before static inspection.'
-                }
-            }
-        }
-
-        if ($reasonCode -eq 'ArchitectureNotPermitted' -and $observation.Architecture -ne 'unknown') {
-            $reasonCode = 'ArchitectureIncompatible'
-            $reason = 'Artifact architecture is incompatible with the target machine.'
-        }
-
-        $observations.Add([pscustomobject][ordered]@{
-            Artifact = $observation.Artifact
-            Eligible = $observation.Eligible
-            ArchitectureInspectionCandidate = $inspectionCandidate
-            ArchitectureInspectionAssurance = if ($inspectionCandidate) { $inspectionAssurance } else { $null }
-            ReasonCode = $reasonCode
-            Reason = $reason
-            Format = $observation.Format
-            Architecture = $observation.Architecture
-            InputOrder = $index
-        })
-        $index++
-    }
-
-    $allowUnknownArchitecture = $null -ne $Manifest.artifact -and [bool]$Manifest.artifact.allowUnknownArchitecture
-    $eligible = @($observations | Where-Object { ($_.Eligible -and ($_.Architecture -ne 'unknown' -or $allowUnknownArchitecture)) -or $_.ArchitectureInspectionCandidate })
-    $selected = $null
-
-    if ($eligible.Count -gt 0) {
-        $formats = @($Manifest.artifact.formats | ForEach-Object { ([string]$_).Trim().ToLowerInvariant() })
-        $machine = $targetArchitecture.Trim().ToLowerInvariant()
-
-        $ranked = foreach ($item in $eligible) {
-            # A checksum-backed unknown-architecture artifact is a risk-decision
-            # candidate, not a preferred architecture. Preserve the normal order:
-            # exact machine architecture, neutral, then unknown/risk candidates.
-            $architectureRank = switch ($item.Architecture) {
-                $machine { 0 }
-                'neutral' { 1 }
-                'unknown' { 2 }
-                default { 3 }
-            }
-            $formatRank = [array]::IndexOf($formats, $item.Format)
-            if ($formatRank -lt 0) { $formatRank = [int]::MaxValue }
-
-            [pscustomobject]@{
-                Item = $item
-                ArchitectureRank = $architectureRank
-                FormatRank = $formatRank
-                InputOrder = $item.InputOrder
-            }
-        }
-
-        $selectedObservation = ($ranked | Sort-Object ArchitectureRank, FormatRank, InputOrder | Select-Object -First 1).Item
-        $selected = $selectedObservation.Artifact
-        if ($selectedObservation.ArchitectureInspectionCandidate) {
-            $selected | Add-Member -NotePropertyName ArchitectureInspectionRequired -NotePropertyValue $true -Force
-            $selected | Add-Member -NotePropertyName ArchitectureInspectionAssurance -NotePropertyValue $selectedObservation.ArchitectureInspectionAssurance -Force
-        }
-    }
-
-    [pscustomobject][ordered]@{
-        SelectedArtifact = $selected
-        Observations = @($observations)
-        IsDeterministic = $true
-    }
-}
-
-function Get-WintainiumArchitectureRiskFallbackReleases {
-    [CmdletBinding()]
-    param([Parameter(Mandatory)][object[]]$Releases)
-
-    foreach ($release in $Releases) {
-        if ($null -eq $release) { continue }
-        $properties = [ordered]@{}
-        foreach ($property in $release.PSObject.Properties) {
-            $properties[$property.Name] = $property.Value
-        }
-        $properties['Artifacts'] = @($release.Artifacts | Where-Object {
-            [string]$_.Architecture -ne 'unknown'
-        })
-        [pscustomobject]$properties
-    }
-}
-
-function Test-WintainiumArtifactHasSupportedChecksum {
-    [CmdletBinding()]
-    param([Parameter(Mandatory)][psobject]$Artifact)
-
-    if ($null -eq $Artifact -or -not $Artifact.PSObject.Properties['Hashes']) { return $false }
-    $hashes = $Artifact.Hashes
-    if ($hashes -is [System.Collections.IDictionary]) {
-        foreach ($name in $hashes.Keys) {
-            $algorithm = [string]$name
-            $value = [string]$hashes[$name]
-            if (($algorithm -ieq 'SHA256' -and $value -match '^[0-9A-Fa-f]{64}$') -or
-                ($algorithm -ieq 'MD5' -and $value -match '^[0-9A-Fa-f]{32}$')) {
-                return $true
-            }
-        }
-        return $false
-    }
-
-    return @($hashes | Where-Object {
-        $null -ne $_ -and $_.PSObject.Properties['Algorithm'] -and $_.PSObject.Properties['Value'] -and
-        (([string]$_.Algorithm -ieq 'SHA256' -and [string]$_.Value -match '^[0-9A-Fa-f]{64}$') -or
-         ([string]$_.Algorithm -ieq 'MD5' -and [string]$_.Value -match '^[0-9A-Fa-f]{32}$'))
-    }).Count -gt 0
-}
- }).Count -eq 0
+                @($trustedSignerThumbprints | Where-Object { $_ -notmatch '^[0-9A-F]{40}$' }).Count -eq 0
             $sourcePolicyInspectionAllowed = $false
             if ($hasTrustedAuthenticodePolicy -and $Manifest.PSObject.Properties['Artifact'] -and $Manifest.Artifact.PSObject.Properties['acquisitionPolicy'] -and
                 [string]$Manifest.Artifact.acquisitionPolicy.mode -eq 'officialHttpsSourceAllowed') {
@@ -182,7 +66,7 @@ function Test-WintainiumArtifactHasSupportedChecksum {
                 $reason = if ($hasPublisherSha256) {
                     'The unknown-architecture artifact has publisher checksum evidence and may enter static inspection only after checksum verification.'
                 } else {
-                    'The unknown-architecture artifact is explicitly permitted by the official HTTPS source policy and may enter controlled acquisition for static inspection; reduced assurance remains distinct from publisher verification.'
+                    'The unknown-architecture artifact has an explicit trusted Authenticode signer pin and official HTTPS source policy; signature verification is required before static inspection.'
                 }
             }
         }
