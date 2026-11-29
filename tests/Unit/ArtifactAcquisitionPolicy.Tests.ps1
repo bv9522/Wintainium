@@ -101,9 +101,9 @@ Describe 'Artifact acquisition policy' {
     }
 
     It 'does not accept a lookalike suffix as part of the source trust domain' {
-        $result = InModuleScope Wintainium.Core -Parameters @{ Host='vendor.example.attacker.test'; Domain='vendor.example' } {
-            param($Host,$Domain)
-            Test-WintainiumAcquisitionHostWithinTrustDomain -HostName $Host -TrustDomain $Domain
+        $result = InModuleScope Wintainium.Core -Parameters @{ HostName='vendor.example.attacker.test'; Domain='vendor.example' } {
+            param($HostName,$Domain)
+            Test-WintainiumAcquisitionHostWithinTrustDomain -HostName $HostName -TrustDomain $Domain
         }
         $result | Should -BeFalse
     }
