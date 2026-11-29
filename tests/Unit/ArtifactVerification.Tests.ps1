@@ -214,6 +214,32 @@ Describe 'Wintainium artifact verification' {
         $result.FailureKind | Should -Be 'AuthenticodeSignatureInvalid'
     }
 
+    It 'keeps publisher SHA256 verification preferred when an Authenticode pin is also configured' {
+        $result = InModuleScope Wintainium.Core -Parameters @{ DownloadResult=$download; SelectedArtifact=$artifact; ExpectedHash=$hash } {
+            param($DownloadResult,$SelectedArtifact,$ExpectedHash)
+            Mock Get-WintainiumArtifactAuthenticodeSignature { throw 'Authenticode should not be consulted when publisher SHA256 is present.' }
+            Invoke-WintainiumArtifactVerification -DownloadResult $DownloadResult -SelectedArtifact $SelectedArtifact -TrustedAuthenticodeSignerThumbprints @('E5F90D30C99E27898EC4DB985AAC96130AAB93AE')
+        }
+        $result.Status | Should -Be 'Verified'
+        $result.Algorithm | Should -Be 'SHA256'
+        $result.ActualHash | Should -Be $hash
+    }
+
+    It 'does not fall back to publisher MD5 when a configured Authenticode signer fails validation' {
+        $md5 = (Get-FileHash -LiteralPath $path -Algorithm MD5).Hash
+        $artifact.Hashes = @([pscustomobject]@{ Algorithm='MD5'; Value=$md5; Source='OfficialDownloadPageChecksum' })
+        $trustedThumbprint = 'E5F90D30C99E27898EC4DB985AAC96130AAB93AE'
+        $result = InModuleScope Wintainium.Core -Parameters @{ DownloadResult=$download; SelectedArtifact=$artifact; TrustedThumbprint=$trustedThumbprint } {
+            param($DownloadResult,$SelectedArtifact,$TrustedThumbprint)
+            Mock Get-WintainiumArtifactAuthenticodeSignature {
+                [pscustomobject]@{ Status='HashMismatch'; StatusMessage='Signature hash mismatch.'; SignerCertificate=[pscustomobject]@{Thumbprint=$TrustedThumbprint} }
+            }
+            Invoke-WintainiumArtifactVerification -DownloadResult $DownloadResult -SelectedArtifact $SelectedArtifact -TrustedAuthenticodeSignerThumbprints @($TrustedThumbprint) -AllowLegacyMd5Verification
+        }
+        $result.Status | Should -Be 'Failed'
+        $result.FailureKind | Should -Be 'AuthenticodeSignatureInvalid'
+    }
+
     It 'rejects malformed Authenticode signer thumbprint policy' {
         $artifact.Hashes = @()
         $result = InModuleScope Wintainium.Core -Parameters @{ DownloadResult=$download; SelectedArtifact=$artifact } {
