@@ -86,4 +86,23 @@ Describe 'Wintainium download input boundary' {
         $result.SelectedArtifact.Uri | Should -Be 'not-a-uri'
         $result.SelectedArtifact.FileName | Should -Be '..\\..\\escape.exe'
     }
+    It 'preserves the validated manifest for Core acquisition policy' {
+        $manifest = [pscustomobject]@{
+            Source = [pscustomobject]@{ canonicalUri = 'https://vendor.example/' }
+            Artifact = [pscustomobject]@{ acquisitionPolicy = [pscustomobject]@{ mode = 'officialHttpsSourceAllowed'; trustedRedirectHosts = @() } }
+        }
+        $decision = [pscustomobject]@{
+            Status = 'UpdateAvailable'
+            IsUpdateAvailable = $true
+            SelectedRelease = [pscustomobject]@{ ReleaseId = 'release-2'; Version = '2.0.0' }
+            SelectedArtifact = [pscustomobject]@{ Uri = 'https://vendor.example/app.exe'; SourcePageUri = 'https://vendor.example/download'; FileName = 'app.exe' }
+        }
+        $result = InModuleScope Wintainium.Core -Parameters @{ Decision=$decision; Manifest=$manifest } {
+            param($Decision,$Manifest)
+            New-WintainiumDownloadRequest -UpdateDecision $Decision -Manifest $Manifest
+        }
+        $result.Manifest | Should -Be $manifest
+    }
+
+
 }
