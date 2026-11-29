@@ -118,6 +118,18 @@
         },
         "allowUnknownArchitecture": {
           "type": "boolean"
+        },
+        "acquisitionPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode"],
+          "properties": {
+            "mode": { "enum": ["publisherEvidenceRequired", "officialHttpsSourceAllowed"] },
+            "trustedRedirectHosts": {
+              "type": "array", "uniqueItems": true, "maxItems": 20,
+              "items": { "type": "string", "pattern": "^[A-Za-z0-9.-]+$" }
+            }
+          }
         }
       }
     }
