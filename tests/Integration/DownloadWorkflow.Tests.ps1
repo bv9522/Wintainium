@@ -126,6 +126,54 @@ Describe 'Core download workflow' {
         }
     }
 
+    It 'rejects a SourceForge mirror URL whose filename differs from the selected artifact' {
+        $landingHtml = '<!doctype html><html><body>url=https://downloads.sourceforge.net/project/example/other.exe?ts=opaque&amp;use_mirror=gigenet</body></html>'
+        $landingResponse = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::OK)
+        $landingResponse.Content = [System.Net.Http.StringContent]::new($landingHtml)
+        $landingResponse.Content.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse('text/html')
+        $handler = [Wintainium.Tests.WorkflowSequenceHttpHandler]::new($landingResponse)
+        $client = [System.Net.Http.HttpClient]::new($handler)
+        $root = Join-Path $TestDrive 'sourceforge-rejected'
+        $artifact = [pscustomobject]@{
+            Uri='https://sourceforge.net/projects/example/files/app.exe/download'
+            SourcePageUri='https://sourceforge.net/projects/example/files/'
+            FileName='app.exe'
+            Format='exe'
+            Architecture='unknown'
+            Hashes=@()
+        }
+        $manifest = [pscustomobject]@{
+            Source=[pscustomobject]@{canonicalUri='https://sourceforge.net/projects/example/files/'}
+            Artifact=[pscustomobject]@{
+                acquisitionPolicy=[pscustomobject]@{mode='officialHttpsSourceAllowed';trustedRedirectHosts=@('dl.sourceforge.net')}
+            }
+        }
+        $request = [pscustomobject]@{OperationId='sourceforge-mismatch-operation';SelectedArtifact=$artifact;Manifest=$manifest}
+
+        try {
+            $result = InModuleScope Wintainium.Core -Parameters @{Request=$request;Root=$root;Client=$client} {
+                param($Request,$Root,$Client)
+                Mock Resolve-WintainiumDownloadTarget {
+                    [pscustomobject]@{
+                        Uri=$Request.SelectedArtifact.Uri
+                        DownloadRoot=$Root
+                        FileName=$Request.SelectedArtifact.FileName
+                        DestinationPath=Join-Path $Root $Request.SelectedArtifact.FileName
+                    }
+                }
+                Invoke-WintainiumDownload -DownloadRequest $Request -DownloadRoot $Root -HttpClient $Client
+            }
+            $result.Status | Should -Be 'Failed'
+            $result.FailureKind | Should -Be 'SourceForgeMirrorRejected'
+            Test-Path -LiteralPath $result.DestinationPath | Should -BeFalse
+            $handler.RequestedUris.Count | Should -Be 1
+        }
+        finally {
+            $client.Dispose()
+            $landingResponse.Dispose()
+        }
+    }
+
     It 'carries a selected artifact through download, byte verification, and hash-bound static inspection' {
         $payloadPath = Join-Path $TestDrive 'expected-artifact.bin'
         [IO.File]::WriteAllText($payloadPath, 'fixture artifact')
