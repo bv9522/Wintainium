@@ -56,7 +56,7 @@ function Resolve-WintainiumArtifactAcquisitionPolicy {
     if($sourcePage -and $sourcePage.Scheme -ieq 'https'){$allowedHosts+=$sourcePage.Host.ToLowerInvariant()}
     if($canonical -and $canonical.Scheme -ieq 'https'){$allowedHosts+=$canonical.Host.ToLowerInvariant()}
     $allowedHosts+=$extraHosts;$allowedHosts=@($allowedHosts|Sort-Object -Unique)
-    $finalHostAllowed=($allowedHosts -contains $finalUriObject.Host.ToLowerInvariant()) -or ($sourceHost -and (Test-WintainiumAcquisitionHostWithinTrustDomain -HostName $finalUriObject.Host -TrustDomain $sourceHost))
+    $finalHostAllowed=($allowedHosts -contains $finalUriObject.Host.ToLowerInvariant()) -or ($sourceHost -and (Test-WintainiumAcquisitionHostWithinTrustDomain -HostName $finalUriObject.Host -TrustDomain $sourceHost)) -or (@($extraHosts | Where-Object { Test-WintainiumAcquisitionHostWithinTrustDomain -HostName $finalUriObject.Host -TrustDomain $_ }).Count -gt 0)
     if($mode -eq 'publisherEvidenceRequired'){
         $allowed=$hasPublisherSha256 -and $finalHostAllowed
         $reasonCode=if(-not $hasPublisherSha256){'PublisherEvidenceRequired'}elseif(-not $finalHostAllowed){'RedirectHostNotTrusted'}else{'PublisherEvidencePresent'}
