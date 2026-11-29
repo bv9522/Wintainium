@@ -30,7 +30,102 @@ namespace Wintainium.Tests
     }
 }
 
+if (-not ([System.Management.Automation.PSTypeName]'Wintainium.Tests.WorkflowSequenceHttpHandler').Type) {
+    Add-Type -TypeDefinition @'
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Wintainium.Tests
+{
+    public sealed class WorkflowSequenceHttpHandler : HttpMessageHandler
+    {
+        private readonly Queue<HttpResponseMessage> _responses;
+        public List<string> RequestedUris { get; private set; }
+
+        public WorkflowSequenceHttpHandler(params HttpResponseMessage[] responses)
+        {
+            _responses = new Queue<HttpResponseMessage>(responses);
+            RequestedUris = new List<string>();
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RequestedUris.Add(request.RequestUri.AbsoluteUri);
+            if (_responses.Count == 0) throw new System.InvalidOperationException("No fixture HTTP response remains.");
+            return Task.FromResult(_responses.Dequeue());
+        }
+    }
+}
+'@
+}
+
 Describe 'Core download workflow' {
+    It 'resolves a SourceForge HTML mirror handoff and validates the mirror redirect domain before download' {
+        $payload = [byte[]]@(0x4D,0x5A,0x90,0x00)
+        $landingHtml = '<!doctype html><html><body>url=https://downloads.sourceforge.net/project/example/app.exe?ts=opaque&amp;use_mirror=gigenet&amp;r=</body></html>'
+
+        $landingResponse = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::OK)
+        $landingResponse.Content = [System.Net.Http.StringContent]::new($landingHtml)
+        $landingResponse.Content.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse('text/html')
+
+        $mirrorRedirect = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::Found)
+        $mirrorRedirect.Headers.Location = [Uri]'https://gigenet.dl.sourceforge.net/project/example/app.exe'
+
+        $binaryResponse = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::OK)
+        $binaryResponse.Content = [System.Net.Http.ByteArrayContent]::new($payload)
+        $binaryResponse.Content.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse('application/octet-stream')
+
+        $handler = [Wintainium.Tests.WorkflowSequenceHttpHandler]::new($landingResponse,$mirrorRedirect,$binaryResponse)
+        $client = [System.Net.Http.HttpClient]::new($handler)
+        $root = Join-Path $TestDrive 'sourceforge-downloads'
+        $artifact = [pscustomobject]@{
+            Uri='https://sourceforge.net/projects/example/files/app.exe/download'
+            SourcePageUri='https://sourceforge.net/projects/example/files/'
+            FileName='app.exe'
+            Format='exe'
+            Architecture='unknown'
+            Hashes=@()
+        }
+        $manifest = [pscustomobject]@{
+            Source=[pscustomobject]@{canonicalUri='https://sourceforge.net/projects/example/files/'}
+            Artifact=[pscustomobject]@{
+                acquisitionPolicy=[pscustomobject]@{mode='officialHttpsSourceAllowed';trustedRedirectHosts=@('dl.sourceforge.net')}
+            }
+        }
+        $request = [pscustomobject]@{OperationId='sourceforge-mirror-operation';SelectedArtifact=$artifact;Manifest=$manifest}
+
+        try {
+            $result = InModuleScope Wintainium.Core -Parameters @{Request=$request;Root=$root;Client=$client} {
+                param($Request,$Root,$Client)
+                Mock Resolve-WintainiumDownloadTarget {
+                    [pscustomobject]@{
+                        Uri=$Request.SelectedArtifact.Uri
+                        DownloadRoot=$Root
+                        FileName=$Request.SelectedArtifact.FileName
+                        DestinationPath=Join-Path $Root $Request.SelectedArtifact.FileName
+                    }
+                }
+                Invoke-WintainiumDownload -DownloadRequest $Request -DownloadRoot $Root -HttpClient $Client
+            }
+
+            $result.Status | Should -Be 'Downloaded'
+            $result.BytesWritten | Should -Be 4
+            [IO.File]::ReadAllBytes($result.DestinationPath) | Should -Be $payload
+            $handler.RequestedUris.Count | Should -Be 3
+            ([Uri]$handler.RequestedUris[1]).Host | Should -Be 'downloads.sourceforge.net'
+            ([Uri]$handler.RequestedUris[2]).Host | Should -Be 'gigenet.dl.sourceforge.net'
+            $result.AcquisitionEvidence.RedirectChain | Should -Contain 'https://gigenet.dl.sourceforge.net/project/example/app.exe'
+        }
+        finally {
+            $client.Dispose()
+            $landingResponse.Dispose()
+            $mirrorRedirect.Dispose()
+            $binaryResponse.Dispose()
+        }
+    }
+
     It 'carries a selected artifact through download, byte verification, and hash-bound static inspection' {
         $payloadPath = Join-Path $TestDrive 'expected-artifact.bin'
         [IO.File]::WriteAllText($payloadPath, 'fixture artifact')
