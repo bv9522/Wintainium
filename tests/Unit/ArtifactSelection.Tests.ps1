@@ -143,4 +143,54 @@ Describe 'Wintainium artifact selection' {
         $result.Observations[0].ReasonCode | Should -Be 'FormatNotPermitted'
     }
 
+    It 'admits an unknown-architecture artifact for controlled inspection only under explicit official HTTPS source policy' {
+        $artifact=[pscustomobject]@{
+            Uri='https://download.example.test/setup.exe'
+            SourcePageUri='https://official.example.test/download'
+            Format='exe'
+            Architecture='unknown'
+            FileName='setup.exe'
+        }
+        $release=[pscustomobject]@{ReleaseId='release-2.0.0';Version='2.0.0';Channel='stable';Artifacts=@($artifact)}
+        $manifest=[pscustomobject]@{
+            Source=[pscustomobject]@{canonicalUri='https://official.example.test/'}
+            artifact=[pscustomobject]@{
+                formats=@('exe');architectures=@('x64','neutral');allowUnknownArchitecture=$false
+                acquisitionPolicy=[pscustomobject]@{mode='officialHttpsSourceAllowed';trustedRedirectHosts=@()}
+            }
+        }
+        $result=InModuleScope Wintainium.Core -Parameters @{Release=$release;Manifest=$manifest;MachineArchitecture='x64'} {
+            param($Release,$Manifest,$MachineArchitecture)
+            Select-WintainiumArtifact -Release $Release -Manifest $Manifest -MachineArchitecture $MachineArchitecture
+        }
+        $result.SelectedArtifact | Should -Not -BeNullOrEmpty
+        $result.SelectedArtifact.ArchitectureInspectionRequired | Should -BeTrue
+        $result.SelectedArtifact.ArchitectureInspectionAssurance | Should -Be 'OfficialHttpsSourceReducedAssurance'
+        $result.Observations[0].ReasonCode | Should -Be 'ArchitectureInspectionRequired'
+    }
+
+    It 'does not admit source-only inspection when the declared source and canonical source disagree' {
+        $artifact=[pscustomobject]@{
+            Uri='https://download.example.test/setup.exe'
+            SourcePageUri='https://unrelated.example.org/download'
+            Format='exe'
+            Architecture='unknown'
+            FileName='setup.exe'
+        }
+        $release=[pscustomobject]@{ReleaseId='release-2.0.0';Version='2.0.0';Channel='stable';Artifacts=@($artifact)}
+        $manifest=[pscustomobject]@{
+            Source=[pscustomobject]@{canonicalUri='https://official.example.test/'}
+            artifact=[pscustomobject]@{
+                formats=@('exe');architectures=@('x64','neutral');allowUnknownArchitecture=$false
+                acquisitionPolicy=[pscustomobject]@{mode='officialHttpsSourceAllowed';trustedRedirectHosts=@()}
+            }
+        }
+        $result=InModuleScope Wintainium.Core -Parameters @{Release=$release;Manifest=$manifest;MachineArchitecture='x64'} {
+            param($Release,$Manifest,$MachineArchitecture)
+            Select-WintainiumArtifact -Release $Release -Manifest $Manifest -MachineArchitecture $MachineArchitecture
+        }
+        $result.SelectedArtifact | Should -BeNullOrEmpty
+        $result.Observations[0].ArchitectureInspectionCandidate | Should -BeFalse
+    }
+
 }
