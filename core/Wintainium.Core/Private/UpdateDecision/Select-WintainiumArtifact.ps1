@@ -52,11 +52,11 @@ function Select-WintainiumArtifact {
                     $sourcePolicyInspectionAllowed = [bool]$sourcePolicy.Allowed -and [string]$sourcePolicy.Decision -eq 'SourceTrustedAcquisition'
                 } catch { $sourcePolicyInspectionAllowed = $false }
             }
-            $inspectionAssurance = if ($hasIntegrityHash) { 'PublisherChecksumEvidence' } elseif ($sourcePolicyInspectionAllowed) { 'OfficialHttpsSourceReducedAssurance' } else { $null }
-            if (($hasIntegrityHash -or $sourcePolicyInspectionAllowed) -and $observation.Format -in $manifestFormats -and $targetArchitecture.Trim().ToLowerInvariant() -in $manifestArchitectures) {
+            $inspectionAssurance = if ($hasPublisherSha256) { 'PublisherChecksumEvidence' } elseif ($sourcePolicyInspectionAllowed) { 'OfficialHttpsSourceReducedAssurance' } else { $null }
+            if (($hasPublisherSha256 -or $sourcePolicyInspectionAllowed) -and $observation.Format -in $manifestFormats -and $targetArchitecture.Trim().ToLowerInvariant() -in $manifestArchitectures) {
                 $inspectionCandidate = $true
                 $reasonCode = 'ArchitectureInspectionRequired'
-                $reason = if ($hasIntegrityHash) {
+                $reason = if ($hasPublisherSha256) {
                     'The unknown-architecture artifact has publisher checksum evidence and may enter static inspection only after checksum verification.'
                 } else {
                     'The unknown-architecture artifact is explicitly permitted by the official HTTPS source policy and may enter controlled acquisition for static inspection; reduced assurance remains distinct from publisher verification.'
