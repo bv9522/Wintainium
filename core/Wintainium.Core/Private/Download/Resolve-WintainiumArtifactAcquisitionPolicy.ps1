@@ -35,7 +35,7 @@ function Resolve-WintainiumArtifactAcquisitionPolicy {
     $sourcePage=$null
     if($SelectedArtifact.PSObject.Properties['SourcePageUri']){[void][Uri]::TryCreate([string]$SelectedArtifact.SourcePageUri,[UriKind]::Absolute,[ref]$sourcePage)}
     $canonical=$null
-    if($Manifest.PSObject.Properties['Source'] -and $Manifest.Source.PSObject.Properties['canonicalUri'){[void][Uri]::TryCreate([string]$Manifest.Source.canonicalUri,[UriKind]::Absolute,[ref]$canonical)}
+    if($Manifest.PSObject.Properties['Source'] -and $Manifest.Source.PSObject.Properties['canonicalUri']){[void][Uri]::TryCreate([string]$Manifest.Source.canonicalUri,[UriKind]::Absolute,[ref]$canonical)}
     $sourceHost=if($canonical -and $canonical.Scheme -ieq 'https'){$canonical.Host}elseif($sourcePage -and $sourcePage.Scheme -ieq 'https'){$sourcePage.Host}else{$null}
     $extraHosts=@()
     if($manifestPolicy -and $manifestPolicy.PSObject.Properties['trustedRedirectHosts']){$extraHosts=@($manifestPolicy.trustedRedirectHosts|ForEach-Object{([string]$_).Trim().TrimEnd('.').ToLowerInvariant()}|Where-Object{$_})}
