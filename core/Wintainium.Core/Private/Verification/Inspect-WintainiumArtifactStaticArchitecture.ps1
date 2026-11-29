@@ -3,6 +3,7 @@ function Get-WintainiumPortableExecutableArchitectureFromStream {
     param([Parameter(Mandatory)][System.IO.Stream]$Stream)
 
     $originalPosition = if ($Stream.CanSeek) { $Stream.Position } else { 0 }
+    $reader = $null
     try {
         if (-not $Stream.CanSeek -or $Stream.Length -lt 64) { return 'unknown' }
         $reader = [System.IO.BinaryReader]::new($Stream, [System.Text.Encoding]::ASCII, $true)
@@ -22,6 +23,7 @@ function Get-WintainiumPortableExecutableArchitectureFromStream {
     }
     catch { return 'unknown' }
     finally {
+        if ($null -ne $reader) { $reader.Dispose() }
         if ($Stream.CanSeek) { try { $Stream.Position = $originalPosition } catch {} }
     }
 }
@@ -135,11 +137,12 @@ function Inspect-WintainiumArtifactStaticArchitecture {
             $machines=[System.Collections.Generic.List[string]]::new()
             $entryCount=0
             $inspectionBudget=33554432
+            $scanComplete=$true
             try {
                 foreach ($entry in $archive.Entries) {
                     $entryCount++
                     if ($entryCount -gt 2048) { throw 'ZIP entry count exceeds static-inspection limit.' }
-                    if ($entry.Length -gt 1048576 -or $inspectionBudget -le 0) { continue }
+                    if ($inspectionBudget -le 0) { $scanComplete=$false; break }
                     $extension=[System.IO.Path]::GetExtension($entry.FullName).ToLowerInvariant()
                     if ($extension -notin @('.exe','.dll','.sys','.ocx')) { continue }
                     $entryStream=$null
@@ -165,7 +168,10 @@ function Inspect-WintainiumArtifactStaticArchitecture {
             } finally { $archive.Dispose() }
             $unique=@($machines | Sort-Object -Unique)
             $payloadArchitectures=$unique
-            if ($unique.Count -eq 1) {
+            if (-not $scanComplete) {
+                $reasonCode='InspectionLimitExceeded'
+                $reason='The ZIP scan reached its bounded inspection budget; architecture cannot be resolved from an incomplete scan.'
+            } elseif ($unique.Count -eq 1) {
                 $resolvedArchitecture=[string]$unique[0]
                 $status='Resolved'
                 $reasonCode='ZipPayloadArchitectureResolved'
