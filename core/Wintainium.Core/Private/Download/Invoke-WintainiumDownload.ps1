@@ -101,11 +101,6 @@ function Invoke-WintainiumDownload {
             $bytesWritten = [System.IO.FileInfo]::new($temporaryPath).Length
             return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='InvalidArtifactPayload'; Uri=$target.Uri; FileName=$target.FileName; ArtifactDirectory=$artifactDirectory; DestinationPath=$target.DestinationPath; BytesWritten=$bytesWritten; Retryable=$false; ErrorMessage="The downloaded bytes are an HTML document, not a package. Final URL: '$finalUri'. The response was not published as an artifact." }
         }
-        try { [void][System.IO.File]::Move($temporaryPath, $target.DestinationPath) }
-        catch {
-            if (Test-Path -LiteralPath $target.DestinationPath) { return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='DestinationExists'; Uri=$target.Uri; FileName=$target.FileName; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$false; ErrorMessage='The destination file already exists.' } }
-            return [pscustomobject][ordered]@{ OperationId=$operationId; Status='Failed'; FailureKind='DestinationWrite'; Uri=$target.Uri; FileName=$target.FileName; DestinationPath=$target.DestinationPath; BytesWritten=0; Retryable=$true; ErrorMessage=$_.Exception.Message }
-        }
         try{$localSha256=(Get-FileHash -LiteralPath $temporaryPath -Algorithm SHA256 -ErrorAction Stop).Hash.ToUpperInvariant()}
         catch{return [pscustomobject][ordered]@{OperationId=$operationId;Status='Failed';FailureKind='IntegrityCalculationFailed';Uri=$target.Uri;FileName=$target.FileName;ArtifactDirectory=$artifactDirectory;DestinationPath=$target.DestinationPath;BytesWritten=[System.IO.FileInfo]::new($temporaryPath).Length;Retryable=$false;ErrorMessage="Local SHA-256 calculation failed: $($_.Exception.Message)"}}
         try { [void][System.IO.File]::Move($temporaryPath, $target.DestinationPath) }
