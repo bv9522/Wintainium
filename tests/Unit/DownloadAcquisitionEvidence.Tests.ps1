@@ -112,6 +112,9 @@ Describe 'Download acquisition evidence' {
             }
             $result.Status | Should -Be 'Failed'
             $result.FailureKind | Should -Be 'RedirectRejected'
+            $result.AcquisitionEvidence.RedirectChain | Should -HaveCount 2
+            $result.AcquisitionEvidence.RedirectChain[1] | Should -Be 'https://untrusted.example/package.zip'
+            $result.AcquisitionEvidence.RedirectChainComplete | Should -BeFalse
             $handler.RequestedUris | Should -HaveCount 1
             Test-Path -LiteralPath $result.DestinationPath | Should -BeFalse
         } finally { $client.Dispose(); $redirect.Dispose() }
@@ -152,6 +155,28 @@ Describe 'Download acquisition evidence' {
             }
             $result.Status | Should -Be 'Failed'
             $result.FailureKind | Should -Be 'InvalidArtifactPayload'
+            Test-Path -LiteralPath $result.DestinationPath | Should -BeFalse
+        } finally { $client.Dispose(); $response.Dispose() }
+    }
+
+
+    It 'rejects text content served for an MSIX package' {
+        $artifact.FileName='package.msix'
+        $response=[System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::OK)
+        $response.Content=[System.Net.Http.StringContent]::new('not a package')
+        $response.Content.Headers.ContentType.MediaType='text/plain'
+        $handler=[Wintainium.Tests.Stage2AcquisitionHandler]::new($response)
+        $client=[System.Net.Http.HttpClient]::new($handler)
+        try {
+            $result=InModuleScope Wintainium.Core -Parameters @{ Request=$request;Root=$root;Client=$client } {
+                param($Request,$Root,$Client)
+                Mock Resolve-WintainiumDownloadTarget {
+                    [pscustomobject]@{ Uri=$Request.SelectedArtifact.Uri; DownloadRoot=$Root; FileName=$Request.SelectedArtifact.FileName; DestinationPath=Join-Path $Root $Request.SelectedArtifact.FileName; ArtifactDirectory=$Root }
+                }
+                Invoke-WintainiumDownload -DownloadRequest $Request -DownloadRoot $Root -HttpClient $Client
+            }
+            $result.Status | Should -Be 'Failed'
+            $result.FailureKind | Should -Be 'UnexpectedContentType'
             Test-Path -LiteralPath $result.DestinationPath | Should -BeFalse
         } finally { $client.Dispose(); $response.Dispose() }
     }
