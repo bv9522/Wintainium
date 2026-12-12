@@ -71,7 +71,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $diagnostics = Join-Path $env:GITHUB_WORKSPACE 'ci-diagnostics'
           $log = Join-Path $diagnostics 'pester-tests.log'
-          $results = Join-Path $diagnostics 'pester-results.xml'
+          $results = 'ci-diagnostics/pester-results.xml'
           Start-Transcript -Path $log -Force
           try {
             $testRoot = Join-Path $env:GITHUB_WORKSPACE 'tests'
@@ -89,7 +89,7 @@ jobs:
             $configuration.Run.Path = $testRoot
             $configuration.Run.PassThru = $true
             $configuration.Output.Verbosity = 'Detailed'
-            $configuration.Output.CIFormat = 'GitHubActions'
+            $configuration.Output.CIFormat = 'GithubActions'
             $configuration.TestResult.Enabled = $true
             $configuration.TestResult.OutputPath = $results
             $configuration.TestResult.OutputFormat = 'NUnitXml'
