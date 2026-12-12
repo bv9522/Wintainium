@@ -1,0 +1,48 @@
+name: Wintainium Windows CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wintainium-windows-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: PowerShell module tests
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Verify PowerShell runtime
+        shell: pwsh
+        run: |
+          $minimumVersion = [version]'7.4'
+          if ($PSVersionTable.PSVersion -lt $minimumVersion) {
+              throw "PowerShell 7.4 or later is required. Found $($PSVersionTable.PSVersion)."
+          }
+          $PSVersionTable.PSVersion.ToString()
+
+      - name: Install Pester
+        shell: pwsh
+        run: |
+          Install-Module -Name Pester -RequiredVersion 6.2.0 -Repository PSGallery -Scope CurrentUser -Force -SkipPublisherCheck
+          Import-Module Pester -RequiredVersion 6.2.0 -Force
+          Get-Module Pester | Select-Object Name, Version
+
+      - name: Run unit and integration tests
+        shell: pwsh
+        run: |
+          Import-Module ./core/Wintainium.Core/Wintainium.Core.psd1 -Force
+          Invoke-Pester -Path ./tests -CI -Output Detailed
