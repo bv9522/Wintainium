@@ -8,35 +8,139 @@ permissions:
 
 concurrency:
   group: wintainium-windows-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   test:
-    name: PowerShell module tests
+    name: Windows tests and desktop build
     runs-on: windows-latest
+    timeout-minutes: 45
 
     steps:
-      - name: Check out repository
+      - name: Check out selected branch
+        id: checkout
         uses: actions/checkout@v4
 
-      - name: Verify PowerShell runtime
+      - name: Set up .NET 10 SDK
+        id: dotnet
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Initialize diagnostics
         shell: pwsh
         run: |
-          $minimumVersion = [version]'7.4'
-          if ($PSVersionTable.PSVersion -lt $minimumVersion) {
+          $diagnostics = Join-Path $env:GITHUB_WORKSPACE 'ci-diagnostics'
+          New-Item -ItemType Directory -Path $diagnostics -Force | Out-Null
+          Set-Content -Path (Join-Path $diagnostics 'runner-environment.txt') -Value @(
+            "Repository: $env:GITHUB_REPOSITORY"
+            "Ref: $env:GITHUB_REF"
+            "Commit: $env:GITHUB_SHA"
+            "Runner OS: $env:RUNNER_OS"
+            "Runner Image: $env:ImageOS"
+            "PowerShell: $($PSVersionTable.PSVersion)"
+          )
+
+      - name: Verify PowerShell and install Pester
+        id: pester
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $diagnostics = Join-Path $env:GITHUB_WORKSPACE 'ci-diagnostics'
+          $log = Join-Path $diagnostics 'pester-install.log'
+          Start-Transcript -Path $log -Force
+          try {
+            $minimumVersion = [version]'7.4'
+            if ($PSVersionTable.PSVersion -lt $minimumVersion) {
               throw "PowerShell 7.4 or later is required. Found $($PSVersionTable.PSVersion)."
+            }
+
+            Install-Module -Name Pester -RequiredVersion 6.2.0 -Repository PSGallery -Scope CurrentUser -Force -SkipPublisherCheck
+            Import-Module Pester -RequiredVersion 6.2.0 -Force
+            Get-Module Pester | Select-Object Name, Version | Format-Table -AutoSize
+            dotnet --info
           }
-          $PSVersionTable.PSVersion.ToString()
+          finally {
+            Stop-Transcript
+          }
 
-      - name: Install Pester
+      - name: Run all repository Pester tests
+        if: always() && steps.checkout.outcome == 'success' && steps.pester.outcome == 'success'
         shell: pwsh
         run: |
-          Install-Module -Name Pester -RequiredVersion 6.2.0 -Repository PSGallery -Scope CurrentUser -Force -SkipPublisherCheck
-          Import-Module Pester -RequiredVersion 6.2.0 -Force
-          Get-Module Pester | Select-Object Name, Version
+          $ErrorActionPreference = 'Stop'
+          $diagnostics = Join-Path $env:GITHUB_WORKSPACE 'ci-diagnostics'
+          $log = Join-Path $diagnostics 'pester-tests.log'
+          $results = Join-Path $diagnostics 'pester-results.xml'
+          Start-Transcript -Path $log -Force
+          try {
+            $testRoot = Join-Path $env:GITHUB_WORKSPACE 'tests'
+            if (-not (Test-Path -LiteralPath $testRoot -PathType Container)) {
+              throw "Repository test directory was not found: $testRoot"
+            }
 
-      - name: Run unit and integration tests
+            $moduleManifest = Join-Path $env:GITHUB_WORKSPACE 'core/Wintainium.Core/Wintainium.Core.psd1'
+            if (Test-Path -LiteralPath $moduleManifest -PathType Leaf) {
+              Import-Module $moduleManifest -Force
+            }
+
+            Import-Module Pester -RequiredVersion 6.2.0 -Force
+            $result = Invoke-Pester -Path $testRoot -CI -Output Detailed -PassThru -OutputFile $results -OutputFormat NUnitXml
+            $result | Select-Object Result, FailedCount, PassedCount, SkippedCount, NotRunCount, TotalCount | Format-List
+
+            if ($result.FailedCount -gt 0 -or $result.Result -ne 'Passed') {
+              throw "Pester reported $($result.FailedCount) failed test(s); inspect ci-diagnostics/pester-results.xml."
+            }
+          }
+          finally {
+            Stop-Transcript
+          }
+
+      - name: Build Windows desktop project when present
+        if: always() && steps.checkout.outcome == 'success' && steps.dotnet.outcome == 'success'
         shell: pwsh
         run: |
-          Import-Module ./core/Wintainium.Core/Wintainium.Core.psd1 -Force
-          Invoke-Pester -Path ./tests -CI -Output Detailed
+          $ErrorActionPreference = 'Stop'
+          $diagnostics = Join-Path $env:GITHUB_WORKSPACE 'ci-diagnostics'
+          $log = Join-Path $diagnostics 'dotnet-build.log'
+          $project = Join-Path $env:GITHUB_WORKSPACE 'src/Wintainium.Desktop/Wintainium.Desktop.csproj'
+
+          if (-not (Test-Path -LiteralPath $project -PathType Leaf)) {
+            "No Wintainium desktop project exists on this ref; .NET build skipped." |
+              Tee-Object -FilePath $log
+            exit 0
+          }
+
+          dotnet build $project --configuration Release --verbosity normal "-bl:$(Join-Path $diagnostics 'dotnet-build.binlog')" 2>&1 |
+            Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) {
+            throw "dotnet build failed with exit code $LASTEXITCODE."
+          }
+
+      - name: Finalize run diagnostics
+        if: always()
+        shell: pwsh
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          $diagnostics = Join-Path $env:GITHUB_WORKSPACE 'ci-diagnostics'
+          New-Item -ItemType Directory -Path $diagnostics -Force | Out-Null
+          $runInfo = @(
+            "Repository: $env:GITHUB_REPOSITORY"
+            "Branch/ref: $env:GITHUB_REF"
+            "Commit SHA: $env:GITHUB_SHA"
+            "Workflow: $env:GITHUB_WORKFLOW"
+            "Run ID: $env:GITHUB_RUN_ID"
+            "Run attempt: $env:GITHUB_RUN_ATTEMPT"
+            "Job status: $env:JOB_STATUS"
+          )
+          Set-Content -Path (Join-Path $diagnostics 'run-info.txt') -Value $runInfo
+
+      - name: Upload Windows troubleshooting diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-ci-diagnostics-${{ github.run_id }}
+          path: ci-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
