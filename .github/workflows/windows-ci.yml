@@ -85,7 +85,16 @@ jobs:
             }
 
             Import-Module Pester -RequiredVersion 6.2.0 -Force
-            $result = Invoke-Pester -Path $testRoot -CI -Output Detailed -PassThru -OutputFile $results -OutputFormat NUnitXml
+            $configuration = New-PesterConfiguration
+            $configuration.Run.Path = $testRoot
+            $configuration.Run.PassThru = $true
+            $configuration.Output.Verbosity = 'Detailed'
+            $configuration.Output.CIFormat = 'GitHubActions'
+            $configuration.TestResult.Enabled = $true
+            $configuration.TestResult.OutputPath = $results
+            $configuration.TestResult.OutputFormat = 'NUnitXml'
+
+            $result = Invoke-Pester -Configuration $configuration
             $result | Select-Object Result, FailedCount, PassedCount, SkippedCount, NotRunCount, TotalCount | Format-List
 
             if ($result.FailedCount -gt 0 -or $result.Result -ne 'Passed') {
