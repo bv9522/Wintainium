@@ -145,6 +145,11 @@ jobs:
           )
           Set-Content -Path (Join-Path $diagnostics 'run-info.txt') -Value $runInfo
 
+      - name: Enrich diagnostics with test XML and source context
+        if: always()
+        shell: pwsh
+        run: |
+          python scripts/ci/enrich_diagnostics.py "$env:GITHUB_WORKSPACE" "$env:GITHUB_WORKSPACE/ci-diagnostics"
       - name: Generate CI failure summary
         if: always()
         shell: pwsh
@@ -265,52 +270,17 @@ jobs:
           Set-Content -LiteralPath (Join-Path $root 'failure-summary.txt') -Value $text -Encoding UTF8
           Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'failure-summary.txt') -Value $text -Encoding UTF8
 
-      - name: Package sanitized public diagnostics ZIP
+      - name: Package complete diagnostics ZIP
         if: always()
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $source = Join-Path $env:GITHUB_WORKSPACE 'ci-diagnostics'
-          $public = Join-Path $env:RUNNER_TEMP 'wintainium-public-diagnostics'
           $zip = Join-Path $env:GITHUB_WORKSPACE 'wintainium-ci-diagnostics.zip'
-          New-Item -ItemType Directory -Path $public -Force | Out-Null
-
-          # Copy text/XML diagnostics only. Keep the potentially sensitive binary
-          # MSBuild log in the Actions artifact, not the public GitHub Release.
-          Get-ChildItem -LiteralPath $source -File -Recurse |
-            Where-Object { $_.Extension -in '.txt', '.log', '.xml' } |
-            ForEach-Object {
-              $outputName = if ($_.Extension -ieq '.log') { [IO.Path]::GetFileNameWithoutExtension($_.Name) + '.txt' } else { $_.Name }
-              $destination = Join-Path $public $outputName
-              $content = Get-Content -LiteralPath $_.FullName -Raw
-              $content = [regex]::Replace(
-                $content,
-                '(?i)(authorization\s*[:=]\s*bearer\s+)\S+',
-                '$1[REDACTED]'
-              )
-              $content = [regex]::Replace(
-                $content,
-                '(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)(\s*[:=]\s*)([^\s,;]+)',
-                '$1$2[REDACTED]'
-              )
-              $content = [regex]::Replace(
-                $content,
-                'gh[pousr]_[A-Za-z0-9_]{20,}',
-                '[REDACTED_GITHUB_TOKEN]'
-              )
-              Set-Content -LiteralPath $destination -Value $content -NoNewline
-            }
-
-          if (-not (Get-ChildItem -LiteralPath $public -File)) {
-            throw 'No public diagnostic files were produced.'
-          }
-          if (Test-Path -LiteralPath $zip) {
-            Remove-Item -LiteralPath $zip -Force
-          }
-          Compress-Archive -Path (Join-Path $public '*') -DestinationPath $zip -CompressionLevel Optimal
-          if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) {
-            throw 'Diagnostics ZIP was not created.'
-          }
+          if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+          Compress-Archive -Path (Join-Path $source '*') -DestinationPath $zip -CompressionLevel Optimal
+          if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) { throw 'Diagnostics ZIP was not created.' }
+          if ((Get-Item -LiteralPath $zip).Length -le 0) { throw 'Diagnostics ZIP is empty.' }
 
       - name: Publish Wintainium diagnostics to GitHub Release
         if: always()
@@ -330,7 +300,6 @@ jobs:
           make_latest: false
           fail_on_unmatched_files: false
           files: |
-            failure-summary.txt
             wintainium-ci-diagnostics.zip
 
       - name: Upload Windows troubleshooting diagnostics
@@ -338,6 +307,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-ci-diagnostics-${{ github.run_id }}
-          path: ci-diagnostics/
-          if-no-files-found: warn
+          path: wintainium-ci-diagnostics.zip
+          if-no-files-found: error
           retention-days: 14
