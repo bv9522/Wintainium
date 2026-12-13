@@ -146,13 +146,14 @@ jobs:
           Set-Content -Path (Join-Path $diagnostics 'run-info.txt') -Value $runInfo
 
       - name: Set up Python for diagnostics packaging
+        id: setup_python
         if: always() && steps.checkout.outcome == 'success'
         uses: actions/setup-python@v5
         with:
           python-version: '3.x'
 
       - name: Enrich diagnostics with test XML and source context
-        if: always() && steps.checkout.outcome == 'success'
+        if: always() && steps.checkout.outcome == 'success' && steps.setup_python.outcome == 'success'
         shell: pwsh
         run: |
           python scripts/ci/enrich_diagnostics.py "$env:GITHUB_WORKSPACE" "$env:GITHUB_WORKSPACE/ci-diagnostics"
