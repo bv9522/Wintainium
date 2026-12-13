@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: wintainium-windows-ci-${{ github.ref }}
@@ -144,6 +144,72 @@ jobs:
             "Job status: $env:JOB_STATUS"
           )
           Set-Content -Path (Join-Path $diagnostics 'run-info.txt') -Value $runInfo
+
+      - name: Package sanitized public diagnostics ZIP
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path $env:GITHUB_WORKSPACE 'ci-diagnostics'
+          $public = Join-Path $env:RUNNER_TEMP 'wintainium-public-diagnostics'
+          $zip = Join-Path $env:GITHUB_WORKSPACE 'wintainium-ci-diagnostics.zip'
+          New-Item -ItemType Directory -Path $public -Force | Out-Null
+
+          # Copy text/XML diagnostics only. Keep the potentially sensitive binary
+          # MSBuild log in the Actions artifact, not the public GitHub Release.
+          Get-ChildItem -LiteralPath $source -File -Recurse |
+            Where-Object { $_.Extension -in '.txt', '.log', '.xml' } |
+            ForEach-Object {
+              $destination = Join-Path $public $_.Name
+              $content = Get-Content -LiteralPath $_.FullName -Raw
+              $content = [regex]::Replace(
+                $content,
+                '(?i)(authorization\s*[:=]\s*bearer\s+)\S+',
+                '$1[REDACTED]'
+              )
+              $content = [regex]::Replace(
+                $content,
+                '(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)(\s*[:=]\s*)([^\s,;]+)',
+                '$1$2[REDACTED]'
+              )
+              $content = [regex]::Replace(
+                $content,
+                'gh[pousr]_[A-Za-z0-9_]{20,}',
+                '[REDACTED_GITHUB_TOKEN]'
+              )
+              Set-Content -LiteralPath $destination -Value $content -NoNewline
+            }
+
+          if (-not (Get-ChildItem -LiteralPath $public -File)) {
+            throw 'No public diagnostic files were produced.'
+          }
+          if (Test-Path -LiteralPath $zip) {
+            Remove-Item -LiteralPath $zip -Force
+          }
+          Compress-Archive -Path (Join-Path $public '*') -DestinationPath $zip -CompressionLevel Optimal
+          if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) {
+            throw 'Diagnostics ZIP was not created.'
+          }
+
+      - name: Publish Wintainium diagnostics to GitHub Release
+        if: always()
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: wintainium-ci-\${{ github.run_number }}-\${{ github.run_attempt }}
+          name: "Wintainium Windows CI #\${{ github.run_number }} (attempt \${{ github.run_attempt }})"
+          target_commitish: \${{ github.sha }}
+          body: |
+            Automated Windows CI run from \${{ github.ref_name }}.
+
+            Commit: \${{ github.sha }}
+            Workflow run: https://github.com/\${{ github.repository }}/actions/runs/\${{ github.run_id }}
+
+            Includes sanitized text/XML troubleshooting diagnostics. The full diagnostic artifact, including the MSBuild binary log when produced, remains available under Actions artifacts.
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            wintainium-ci-diagnostics.zip
 
       - name: Upload Windows troubleshooting diagnostics
         if: always()
