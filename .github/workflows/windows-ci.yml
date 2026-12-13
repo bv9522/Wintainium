@@ -145,8 +145,14 @@ jobs:
           )
           Set-Content -Path (Join-Path $diagnostics 'run-info.txt') -Value $runInfo
 
+      - name: Set up Python for diagnostics packaging
+        if: always() && steps.checkout.outcome == 'success'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
       - name: Enrich diagnostics with test XML and source context
-        if: always()
+        if: always() && steps.checkout.outcome == 'success'
         shell: pwsh
         run: |
           python scripts/ci/enrich_diagnostics.py "$env:GITHUB_WORKSPACE" "$env:GITHUB_WORKSPACE/ci-diagnostics"
@@ -271,7 +277,7 @@ jobs:
           Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'failure-summary.txt') -Value $text -Encoding UTF8
 
       - name: Sanitize diagnostic text before packaging
-        if: always()
+        if: always() && steps.checkout.outcome == 'success'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -296,6 +302,16 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $source = Join-Path $env:GITHUB_WORKSPACE 'ci-diagnostics'
           $zip = Join-Path $env:GITHUB_WORKSPACE 'wintainium-ci-diagnostics.zip'
+          $manifest = [System.Collections.Generic.List[string]]::new()
+          $manifest.Add('CI DIAGNOSTICS MANIFEST')
+          $manifest.Add(('=' * 38))
+          $manifest.Add('All paths are relative to ci-diagnostics.')
+          $manifest.Add('')
+          Get-ChildItem -LiteralPath $source -File -Recurse | Where-Object { $_.Name -ne 'artifact-manifest.txt' } | Sort-Object FullName | ForEach-Object {
+            $relative = $_.FullName.Substring($source.Length).TrimStart([IO.Path]::DirectorySeparatorChar)
+            $manifest.Add(("{0} ({1:N0} bytes)" -f $relative,$_.Length))
+          }
+          Set-Content -LiteralPath (Join-Path $source 'artifact-manifest.txt') -Value $manifest -Encoding UTF8
           if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
           Compress-Archive -Path (Join-Path $source '*') -DestinationPath $zip -CompressionLevel Optimal
           if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) { throw 'Diagnostics ZIP was not created.' }
