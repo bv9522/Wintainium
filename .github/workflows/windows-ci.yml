@@ -275,7 +275,6 @@ jobs:
           $text = [regex]::Replace($text,'(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)(\s*[:=]\s*)([^\s,;]+)','$1$2[REDACTED]')
           $text = [regex]::Replace($text,'gh[pousr]_[A-Za-z0-9_]{20,}','[REDACTED_GITHUB_TOKEN]')
           Set-Content -LiteralPath (Join-Path $root 'failure-summary.txt') -Value $text -Encoding UTF8
-          Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'failure-summary.txt') -Value $text -Encoding UTF8
 
       - name: Sanitize diagnostic text before packaging
         if: always() && steps.checkout.outcome == 'success'
