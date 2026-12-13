@@ -145,6 +145,126 @@ jobs:
           )
           Set-Content -Path (Join-Path $diagnostics 'run-info.txt') -Value $runInfo
 
+      - name: Generate CI failure summary
+        if: always()
+        shell: pwsh
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:GITHUB_WORKSPACE 'ci-diagnostics'
+          New-Item -ItemType Directory -Path $root -Force | Out-Null
+          $summary = [System.Collections.Generic.List[string]]::new()
+          $summary.Add('CI FAILURE SUMMARY')
+          $summary.Add(('=' * 38))
+          $summary.Add("Run ID: $env:GITHUB_RUN_ID")
+          $summary.Add("Workflow conclusion: $env:JOB_STATUS".ToUpperInvariant())
+          $summary.Add('')
+          $summary.Add('Automatically extracted diagnosis. Full sanitized text/XML files are retained in this ZIP.')
+          $summary.Add('The full MSBuild binary log, when produced, remains available in the private Actions artifact.')
+          $summary.Add('')
+
+          foreach ($name in @('run-info.txt','runner-environment.txt')) {
+            $file = Join-Path $root $name
+            if (Test-Path -LiteralPath $file -PathType Leaf) {
+              $summary.Add("RUN METADATA — $name")
+              $summary.Add(('-' * 38))
+              Get-Content -LiteralPath $file | ForEach-Object { $summary.Add($_) }
+              $summary.Add('')
+            }
+          }
+
+          $xmlFailures = [System.Collections.Generic.List[string]]::new()
+          foreach ($xmlFile in Get-ChildItem -LiteralPath $root -Filter '*.xml' -File -Recurse -ErrorAction SilentlyContinue) {
+            try {
+              [xml]$document = Get-Content -LiteralPath $xmlFile.FullName -Raw
+              $nodes = $document.SelectNodes("//*[local-name()='test-case' or local-name()='testcase']")
+              foreach ($node in $nodes) {
+                $result = [string]$node.GetAttribute('result')
+                if ([string]::IsNullOrWhiteSpace($result)) { $result = [string]$node.GetAttribute('status') }
+                $failure = $node.SelectSingleNode("./*[local-name()='failure' or local-name()='error']")
+                if ($result -match '^(?i:failed|failure)$' -or $null -ne $failure) {
+                  $testName = [string]$node.GetAttribute('fullname')
+                  if ([string]::IsNullOrWhiteSpace($testName)) { $testName = [string]$node.GetAttribute('name') }
+                  $message = ''
+                  if ($null -ne $failure) {
+                    $messageNode = $failure.SelectSingleNode("./*[local-name()='message' or local-name()='stack-trace' or local-name()='stacktrace']")
+                    if ($null -ne $messageNode) { $message = [string]$messageNode.InnerText } else { $message = [string]$failure.InnerText }
+                  }
+                  $xmlFailures.Add("$testName [$($xmlFile.Name)]: $($message -replace '\s+',' ' | ForEach-Object { $_.Trim() })")
+                }
+              }
+            } catch {
+              $xmlFailures.Add("Could not parse $($xmlFile.Name): $($_.Exception.Message)")
+            }
+          }
+
+          if ($xmlFailures.Count -gt 0) {
+            $summary.Add('PRIMARY TEST FAILURES')
+            $summary.Add(('-' * 38))
+            foreach ($failure in $xmlFailures | Select-Object -First 40) { $summary.Add($failure.Substring(0,[Math]::Min(1200,$failure.Length))) }
+            if ($xmlFailures.Count -gt 40) { $summary.Add("$($xmlFailures.Count - 40) additional XML test failures omitted; inspect the full results file.") }
+            $summary.Add('')
+          }
+
+          $patterns = @(
+            '^\s*\[-\]\s+',
+            '\b(?:ParserError|Pester|NUnit)\b.*\b(?:failed|failure|error)\b',
+            '\b(?:error|exception|assertionerror|fatal)\b',
+            '\b(?:FAILED|FAILURE)\b',
+            '\bExpected .+ but (?:was|got)\b'
+          )
+          $noise = @(
+            '^\s*at\s+',
+            '^\s*Microsoft\.PowerShell\.Commands\.',
+            '^\s*\+ CategoryInfo\s*:',
+            '^\s*\+ FullyQualifiedErrorId\s*:',
+            '^\s*\d+\s+Passed\s*,\s*\d+\s+Failed'
+          )
+          $matches = [System.Collections.Generic.List[string]]::new()
+          foreach ($file in Get-ChildItem -LiteralPath $root -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.log','.txt' -and $_.Name -notin @('run-info.txt','runner-environment.txt','failure-summary.txt') }) {
+            $lineNumber = 0
+            foreach ($line in Get-Content -LiteralPath $file.FullName -ErrorAction SilentlyContinue) {
+              $lineNumber++
+              if ($line.Length -eq 0 -or @($noise | Where-Object { $line -match $_ }).Count -gt 0) { continue }
+              if (@($patterns | Where-Object { $line -match $_ }).Count -gt 0) {
+                $relative = $file.FullName.Substring($root.Length).TrimStart([IO.Path]::DirectorySeparatorChar)
+                $matches.Add(("{0}:{1}: {2}" -f $relative,$lineNumber,$line.Trim()))
+              }
+            }
+          }
+          if ($matches.Count -gt 0) {
+            $summary.Add('ACTIONABLE LOG EXCERPTS')
+            $summary.Add(('-' * 38))
+            foreach ($line in $matches | Select-Object -Unique -First 50) { $summary.Add($line.Substring(0,[Math]::Min(1000,$line.Length))) }
+            if ($matches.Count -gt 50) { $summary.Add("$($matches.Count - 50) additional matches omitted; inspect the full logs.") }
+            $summary.Add('')
+          }
+
+          if ($env:JOB_STATUS -eq 'success' -and $xmlFailures.Count -eq 0 -and $matches.Count -eq 0) {
+            $summary.Add('No recognized test failures or actionable error messages were detected.')
+            $summary.Add('The workflow reported success.')
+            $summary.Add('')
+          } elseif ($xmlFailures.Count -eq 0 -and $matches.Count -eq 0) {
+            $summary.Add('No structured test failure or recognized error line was extracted.')
+            $summary.Add('Inspect the complete logs and the GitHub Actions run page.')
+            $summary.Add('')
+          }
+
+          $summary.Add('DIAGNOSTIC FILE INVENTORY')
+          $summary.Add(('-' * 38))
+          foreach ($file in Get-ChildItem -LiteralPath $root -File -Recurse | Where-Object { $_.Name -ne 'failure-summary.txt' } | Sort-Object FullName) {
+            $relative = $file.FullName.Substring($root.Length).TrimStart([IO.Path]::DirectorySeparatorChar)
+            $summary.Add(("{0} ({1:N0} bytes)" -f $relative,$file.Length))
+          }
+
+          $text = $summary -join [Environment]::NewLine
+          $text = [regex]::Replace($text,'(?i)(authorization\s*[:=]\s*bearer\s+)\S+','$1[REDACTED]')
+          $text = [regex]::Replace($text,'(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)(\s*[:=]\s*)([^\s,;]+)','$1$2[REDACTED]')
+          $text = [regex]::Replace($text,'gh[pousr]_[A-Za-z0-9_]{20,}','[REDACTED_GITHUB_TOKEN]')
+          Set-Content -LiteralPath (Join-Path $root 'failure-summary.txt') -Value $text -Encoding UTF8
+          Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'failure-summary.txt') -Value $text -Encoding UTF8
+
       - name: Package sanitized public diagnostics ZIP
         if: always()
         shell: pwsh
@@ -160,7 +280,8 @@ jobs:
           Get-ChildItem -LiteralPath $source -File -Recurse |
             Where-Object { $_.Extension -in '.txt', '.log', '.xml' } |
             ForEach-Object {
-              $destination = Join-Path $public $_.Name
+              $outputName = if ($_.Extension -ieq '.log') { [IO.Path]::GetFileNameWithoutExtension($_.Name) + '.txt' } else { $_.Name }
+              $destination = Join-Path $public $outputName
               $content = Get-Content -LiteralPath $_.FullName -Raw
               $content = [regex]::Replace(
                 $content,
@@ -207,8 +328,9 @@ jobs:
             Includes sanitized text/XML troubleshooting diagnostics. The full diagnostic artifact, including the MSBuild binary log when produced, remains available under Actions artifacts.
           prerelease: true
           make_latest: false
-          fail_on_unmatched_files: true
+          fail_on_unmatched_files: false
           files: |
+            failure-summary.txt
             wintainium-ci-diagnostics.zip
 
       - name: Upload Windows troubleshooting diagnostics
