@@ -325,7 +325,7 @@ jobs:
             Commit: ${{ github.sha }}
             Workflow run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
-            Includes sanitized text/XML troubleshooting diagnostics. The full diagnostic artifact, including the MSBuild binary log when produced, remains available under Actions artifacts.
+            Includes `failure-summary.txt` and a sanitized `wintainium-ci-diagnostics.zip` with test results, runner metadata, and text logs. The full diagnostic artifact, including the MSBuild binary log when produced, remains available under Actions artifacts.
           prerelease: true
           make_latest: false
           fail_on_unmatched_files: false
