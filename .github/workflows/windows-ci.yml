@@ -270,6 +270,25 @@ jobs:
           Set-Content -LiteralPath (Join-Path $root 'failure-summary.txt') -Value $text -Encoding UTF8
           Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'failure-summary.txt') -Value $text -Encoding UTF8
 
+      - name: Sanitize diagnostic text before packaging
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:GITHUB_WORKSPACE 'ci-diagnostics'
+          $patterns = @(
+            @{ Pattern = '(?i)(authorization\s*[:=]\s*bearer\s+)\S+'; Replacement = '$1[REDACTED]' },
+            @{ Pattern = '(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)(\s*[:=]\s*)([^\s,;]+)'; Replacement = '$1$2[REDACTED]' },
+            @{ Pattern = 'gh[pousr]_[A-Za-z0-9_]{20,}'; Replacement = '[REDACTED_GITHUB_TOKEN]' }
+          )
+          Get-ChildItem -LiteralPath $root -File -Recurse | Where-Object { $_.Extension -in '.txt','.log','.xml' } | ForEach-Object {
+            $content = Get-Content -LiteralPath $_.FullName -Raw
+            foreach ($rule in $patterns) {
+              $content = [regex]::Replace($content, $rule.Pattern, $rule.Replacement)
+            }
+            Set-Content -LiteralPath $_.FullName -Value $content -NoNewline -Encoding UTF8
+          }
+
       - name: Package complete diagnostics ZIP
         if: always()
         shell: pwsh
@@ -295,7 +314,7 @@ jobs:
             Commit: ${{ github.sha }}
             Workflow run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
-            Includes `failure-summary.txt` and a sanitized `wintainium-ci-diagnostics.zip` with test results, runner metadata, and text logs. The full diagnostic artifact, including the MSBuild binary log when produced, remains available under Actions artifacts.
+            The single sanitized `wintainium-ci-diagnostics.zip` contains the failure summary, original NUnit XML, source context, runner metadata, and full text logs. Binary MSBuild logs are intentionally excluded from the portable ZIP.
           prerelease: true
           make_latest: false
           fail_on_unmatched_files: false
