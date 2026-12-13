@@ -221,7 +221,7 @@ jobs:
             '^\s*\+ FullyQualifiedErrorId\s*:',
             '^\s*\d+\s+Passed\s*,\s*\d+\s+Failed'
           )
-          $matches = [System.Collections.Generic.List[string]]::new()
+          $actionableMatches = [System.Collections.Generic.List[string]]::new()
           foreach ($file in Get-ChildItem -LiteralPath $root -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.log','.txt' -and $_.Name -notin @('run-info.txt','runner-environment.txt','failure-summary.txt') }) {
             $lineNumber = 0
             foreach ($line in Get-Content -LiteralPath $file.FullName -ErrorAction SilentlyContinue) {
@@ -229,23 +229,23 @@ jobs:
               if ($line.Length -eq 0 -or @($noise | Where-Object { $line -match $_ }).Count -gt 0) { continue }
               if (@($patterns | Where-Object { $line -match $_ }).Count -gt 0) {
                 $relative = $file.FullName.Substring($root.Length).TrimStart([IO.Path]::DirectorySeparatorChar)
-                $matches.Add(("{0}:{1}: {2}" -f $relative,$lineNumber,$line.Trim()))
+                $actionableMatches.Add(("{0}:{1}: {2}" -f $relative,$lineNumber,$line.Trim()))
               }
             }
           }
-          if ($matches.Count -gt 0) {
+          if ($actionableMatches.Count -gt 0) {
             $summary.Add('ACTIONABLE LOG EXCERPTS')
             $summary.Add(('-' * 38))
-            foreach ($line in $matches | Select-Object -Unique -First 50) { $summary.Add($line.Substring(0,[Math]::Min(1000,$line.Length))) }
-            if ($matches.Count -gt 50) { $summary.Add("$($matches.Count - 50) additional matches omitted; inspect the full logs.") }
+            foreach ($line in $actionableMatches | Select-Object -Unique -First 50) { $summary.Add($line.Substring(0,[Math]::Min(1000,$line.Length))) }
+            if ($actionableMatches.Count -gt 50) { $summary.Add("$($actionableMatches.Count - 50) additional matches omitted; inspect the full logs.") }
             $summary.Add('')
           }
 
-          if ($env:JOB_STATUS -eq 'success' -and $xmlFailures.Count -eq 0 -and $matches.Count -eq 0) {
+          if ($env:JOB_STATUS -eq 'success' -and $xmlFailures.Count -eq 0 -and $actionableMatches.Count -eq 0) {
             $summary.Add('No recognized test failures or actionable error messages were detected.')
             $summary.Add('The workflow reported success.')
             $summary.Add('')
-          } elseif ($xmlFailures.Count -eq 0 -and $matches.Count -eq 0) {
+          } elseif ($xmlFailures.Count -eq 0 -and $actionableMatches.Count -eq 0) {
             $summary.Add('No structured test failure or recognized error line was extracted.')
             $summary.Add('Inspect the complete logs and the GitHub Actions run page.')
             $summary.Add('')
