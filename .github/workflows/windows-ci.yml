@@ -195,14 +195,14 @@ jobs:
         if: always()
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: wintainium-ci-\${{ github.run_number }}-\${{ github.run_attempt }}
-          name: "Wintainium Windows CI #\${{ github.run_number }} (attempt \${{ github.run_attempt }})"
-          target_commitish: \${{ github.sha }}
+          tag_name: wintainium-ci-${{ github.run_number }}-${{ github.run_attempt }}
+          name: "Wintainium Windows CI #${{ github.run_number }} (attempt ${{ github.run_attempt }})"
+          target_commitish: ${{ github.sha }}
           body: |
-            Automated Windows CI run from \${{ github.ref_name }}.
+            Automated Windows CI run from ${{ github.ref_name }}.
 
-            Commit: \${{ github.sha }}
-            Workflow run: https://github.com/\${{ github.repository }}/actions/runs/\${{ github.run_id }}
+            Commit: ${{ github.sha }}
+            Workflow run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
             Includes sanitized text/XML troubleshooting diagnostics. The full diagnostic artifact, including the MSBuild binary log when produced, remains available under Actions artifacts.
           prerelease: true
